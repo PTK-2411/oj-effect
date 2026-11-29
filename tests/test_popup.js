@@ -323,7 +323,7 @@ async function runPopupTests() {
   assert.strictEqual(elements['trans-engine-badge'].textContent, 'xKiro');
   assert(!elements['xkiro-key-container'].classList.contains('hidden'), 'xkiro container should be visible');
   assert(elements['gemini-key-container'].classList.contains('hidden'), 'gemini container should be hidden');
-  assert.strictEqual(elements['xkiro-model'].value, 'qwen/qwen3.8-omni-flash:free', 'Default xKiro model must be qwen/qwen3.8-omni-flash:free');
+  assert.strictEqual(elements['xkiro-model'].value, 'qwen/qwen3.8-max:free', 'Default xKiro model must be qwen/qwen3.8-max:free');
 
   // Input custom xKiro model
   elements['xkiro-model'].value = 'openai/gpt-4o-mini';

@@ -137,7 +137,7 @@
     geminiModel: 'auto',
     geminiCustomModel: '',
     xkiroApiKey: '',
-    xkiroModel: 'qwen/qwen3.8-omni-flash:free'
+    xkiroModel: 'qwen/qwen3.8-max:free'
   };
 
   let currentSettings = { ...DEFAULT_SETTINGS };
@@ -488,7 +488,7 @@
       xkiroApiKeyInput.value = settings.xkiroApiKey || '';
     }
     if (xkiroModelInput) {
-      xkiroModelInput.value = settings.xkiroModel || 'qwen/qwen3.8-omni-flash:free';
+      xkiroModelInput.value = settings.xkiroModel || 'qwen/qwen3.8-max:free';
     }
     const currentModel = settings.geminiModel || 'auto';
     if (geminiModelSelect) {
@@ -1495,7 +1495,7 @@
   if (xkiroModelInput) {
     xkiroModelInput.addEventListener('input', (e) => {
       const val = e.target.value.trim();
-      saveSettings({ xkiroModel: val || 'qwen/qwen3.8-omni-flash:free' });
+      saveSettings({ xkiroModel: val || 'qwen/qwen3.8-max:free' });
       if (xkiroTestStatus) xkiroTestStatus.textContent = '';
     });
   }
@@ -1503,7 +1503,7 @@
   if (btnTestXkiro) {
     btnTestXkiro.addEventListener('click', () => {
       const apiKey = xkiroApiKeyInput ? xkiroApiKeyInput.value.trim() : '';
-      const model = (xkiroModelInput && xkiroModelInput.value.trim()) || currentSettings.xkiroModel || 'qwen/qwen3.8-omni-flash:free';
+      const model = (xkiroModelInput && xkiroModelInput.value.trim()) || currentSettings.xkiroModel || 'qwen/qwen3.8-max:free';
       if (!apiKey) {
         if (xkiroTestStatus) {
           xkiroTestStatus.textContent = '⚠️ Chưa nhập API Key';

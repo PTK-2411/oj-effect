@@ -586,7 +586,7 @@ ${text}`;
   }
 }
 
-const DEFAULT_XKIRO_MODEL = 'qwen/qwen3.8-omni-flash:free';
+const DEFAULT_XKIRO_MODEL = 'qwen/qwen3.8-max:free';
 
 // xKiro Prompt Execution with optional SSE streaming
 async function executeXkiroPrompt(prompt, apiKey, model = DEFAULT_XKIRO_MODEL, onChunk, signal) {

@@ -416,13 +416,13 @@ async function runTests() {
   console.log('✓ Test 4c passed: Switching from Google to Gemini re-translates with AI');
 
   // Test 4d: xKiro single item translation
-  console.log('Test 4d: xKiro single item translation with default model qwen/qwen3.8-omni-flash:free');
+  console.log('Test 4d: xKiro single item translation with default model qwen/qwen3.8-max:free');
   fetchCalls = [];
   fetchHandler = async (url, opts) => {
     assert.strictEqual(url, 'https://api.xkiro.com/v1/chat/completions');
     assert.strictEqual(opts.headers['Authorization'], 'Bearer test-xkiro-key');
     const body = JSON.parse(opts.body);
-    assert.strictEqual(body.model, 'qwen/qwen3.8-omni-flash:free');
+    assert.strictEqual(body.model, 'qwen/qwen3.8-max:free');
     assert(body.messages && body.messages[0].content.includes('Calculate the minimum sum'));
     return {
       ok: true,
@@ -564,7 +564,7 @@ async function runTests() {
     assert.strictEqual(url, 'https://api.xkiro.com/v1/chat/completions');
     assert.strictEqual(opts.headers['Authorization'], 'Bearer valid-xkiro-key');
     const body = JSON.parse(opts.body);
-    assert.strictEqual(body.model, 'qwen/qwen3.8-omni-flash:free');
+    assert.strictEqual(body.model, 'qwen/qwen3.8-max:free');
     return {
       ok: true,
       status: 200,
@@ -576,7 +576,7 @@ async function runTests() {
   const res5c = await sendMessage({ action: 'testXKiroKey', apiKey: 'valid-xkiro-key' });
   assert.strictEqual(res5c.success, true);
   assert.strictEqual(res5c.valid, true);
-  assert.strictEqual(res5c.model, 'qwen/qwen3.8-omni-flash:free');
+  assert.strictEqual(res5c.model, 'qwen/qwen3.8-max:free');
   console.log('✓ Test 5c passed: testXKiroKey successfully verified xKiro API key');
 
   // Test 6: Persistent cache debounced saving to storage
@@ -839,7 +839,7 @@ async function runTests() {
   fetchHandler = async (url, opts) => {
     assert.strictEqual(url, 'https://api.xkiro.com/v1/chat/completions');
     const body = JSON.parse(opts.body);
-    assert.strictEqual(body.model, 'qwen/qwen3.8-omni-flash:free');
+    assert.strictEqual(body.model, 'qwen/qwen3.8-max:free');
     return {
       ok: true,
       status: 200,
@@ -853,7 +853,7 @@ async function runTests() {
     problemText: 'Given an integer n, find the sum.',
     engine: 'xkiro',
     xkiroApiKey: 'valid-xkiro-key',
-    xkiroModel: 'qwen/qwen3.8-omni-flash:free'
+    xkiroModel: 'qwen/qwen3.8-max:free'
   });
   assert.strictEqual(resSummary.success, true, 'summarizeProblem with valid xKiro key must succeed');
   assert.strictEqual(resSummary.engine, 'xkiro');
@@ -898,7 +898,7 @@ async function runTests() {
     problemText: 'Given an integer n, find the sum.',
     engine: 'xkiro',
     xkiroApiKey: 'valid-xkiro-key',
-    xkiroModel: 'qwen/qwen3.8-omni-flash:free'
+    xkiroModel: 'qwen/qwen3.8-max:free'
   });
   assert.strictEqual(resHint.success, true, 'generateProblemHints with valid xKiro key must succeed');
   assert(Array.isArray(resHint.hints) && resHint.hints.length === 3, 'Hints must be parsed from JSON as an array');

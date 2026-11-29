@@ -807,7 +807,7 @@
   let currentGeminiModel = 'auto';
   let currentGeminiCustomModel = '';
   let currentXkiroApiKey = '';
-  let currentXkiroModel = 'qwen/qwen3.8-omni-flash:free';
+  let currentXkiroModel = 'qwen/qwen3.8-max:free';
   let translateObserver = null;
   let translateDebounceTimer = null;
   let currentTranslationSession = 1;
@@ -4734,7 +4734,7 @@
           currentGeminiModel = (result && result.geminiModel) || 'auto';
           currentGeminiCustomModel = (result && result.geminiCustomModel) || '';
           currentXkiroApiKey = (result && result.xkiroApiKey) || '';
-          currentXkiroModel = (result && result.xkiroModel) || 'qwen/qwen3.8-omni-flash:free';
+          currentXkiroModel = (result && result.xkiroModel) || 'qwen/qwen3.8-max:free';
           const lang = (result && result.csesLang) || 'en';
           currentCsesLang = lang;
           renderCsesLanguageFlags(lang);
@@ -4829,7 +4829,7 @@
         currentGeminiModel = (result && result.geminiModel) || 'auto';
         currentGeminiCustomModel = (result && result.geminiCustomModel) || '';
         currentXkiroApiKey = (result && result.xkiroApiKey) || '';
-        currentXkiroModel = (result && result.xkiroModel) || 'qwen/qwen3.8-omni-flash:free';
+        currentXkiroModel = (result && result.xkiroModel) || 'qwen/qwen3.8-max:free';
         const lang = (result && result.cfLang) || 'vi';
         currentCfLang = lang;
         renderVietnameseFlag(lang);
@@ -5153,7 +5153,7 @@
       }
 
       if (changes.xkiroModel) {
-        currentXkiroModel = changes.xkiroModel.newValue || 'qwen/qwen3.8-omni-flash:free';
+        currentXkiroModel = changes.xkiroModel.newValue || 'qwen/qwen3.8-max:free';
       }
 
       if (isCSES && changes.csesLang) {
