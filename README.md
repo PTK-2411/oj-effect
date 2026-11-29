@@ -2,12 +2,12 @@
 
 # 🌌 OJ Effect
 
-**Tiện ích Chrome mở rộng Manifest V3 tùy biến hình nền, giao diện tối/sáng và dịch thuật thông minh cho Online Judges (Codeforces)**
+**Tiện ích Chrome mở rộng Manifest V3 tùy biến hình nền, giao diện tối/sáng, dịch thuật thông minh và trợ lý AI giải bài cho Online Judges (Codeforces, CSES, VJudge, VNOJ)**
 
 <br />
 
 <p align="center">
-  <img src="https://img.shields.io/badge/OJ_EFFECT-V1.6.1_ALPHA-7B2CBF?style=for-the-badge&logo=codeforces&logoColor=white" alt="OJ Effect" />
+  <img src="https://img.shields.io/badge/OJ_EFFECT-V1.7.4_ALPHA-7B2CBF?style=for-the-badge&logo=codeforces&logoColor=white" alt="OJ Effect" />
   <img src="https://img.shields.io/badge/NODE.JS-%3E%3D20.12-238636?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js" />
   <img src="https://img.shields.io/badge/MANIFEST-V3-1f6feb?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Manifest V3" />
   <img src="https://img.shields.io/badge/LICENSE-MIT-007ACC?style=for-the-badge" alt="License" />
@@ -45,23 +45,30 @@ https://github.com/user-attachments/assets/ae90bd75-06f7-49f7-b89e-071c69ee9092
        - **Màu xám**: Khi chuỗi = 0 HOẶC hôm nay chưa nộp bài để giữ chuỗi (nhắc nhở cần làm bài).
    - Khi bấm vào huy hiệu trên web: mở bảng chi tiết hiển thị **Số bài nộp trong chuỗi hiện tại**, kỷ lục dài nhất, tổng ngày nộp và nút làm mới dữ liệu.
    - Đồng thời hiển thị thẻ thống kê trực quan ngay trong Popup của tiện ích.
-3. **Dịch thuật đa ngôn ngữ (Google Translate, Gemini AI & Mistral xKiro)**:
-   - Tự động dịch đề bài, blog, bình luận, thông báo thi đấu sang tiếng Việt với 1 chạm hoặc chuyển đổi linh hoạt Việt - Anh.
+3. **Dịch thuật đa ngôn ngữ (Google Translate, Gemini AI & xKiro)**:
+   - Tự động dịch đề bài, blog, bình luận, thông báo thi đấu sang tiếng Việt với 1 chạm hoặc chuyển đổi linh hoạt Việt - Anh (hỗ trợ cả **Codeforces** và **CSES**).
    - **Dịch Streaming Real-Time (SSE)**: AI dịch xong đoạn/khối nào là hiển thị ngay lập tức lên trang, loại bỏ cảm giác chờ đợi khi dịch bài dài.
    - Bảo toàn 100% công thức toán học LaTeX, MathJax, mã nguồn (Code block), từ khóa in kết quả (`YES`, `NO`) và tên thí sinh (User handle).
    - Hỗ trợ công cụ dịch:
      - **Google Translate**: Dịch tốc độ cao qua hạ tầng Linguist Chrome Extension API.
      - **Gemini AI**: Chuỗi tự động chuyển đổi thông minh: Gemini 4 Hydrogen $\rightarrow$ Gemini 3.8 Flash $\rightarrow$ Gemini 3.5 Flash Lite khi hết quota RPM, hoặc tùy chỉnh model AI.
-     - **Mistral (xKiro)**: Dịch AI chuẩn xác và tự nhiên với model `mistralai/mistral-small-2603`.
+     - **xKiro**: Dịch AI qua `api.xkiro.com` với model mặc định `qwen/qwen3.8-max:free` và cho phép người dùng tự nhập tên model tùy thích.
      - Tự động tải dịch lại bằng AI khi chuyển từ bản dịch Google Translate để câu văn mượt mà và trôi chảy hơn.
-4. **Chế độ Giao diện Tối & Sáng (Dark & Light Mode)**:
+4. **Trợ lý AI giải bài (Tóm tắt đề, Tạo Hint & Check lỗi sai)**:
+   - **✨ Tóm tắt đề (AI)**: Dùng **đề bài gốc (tiếng Anh)** để tránh sai lệch ngữ nghĩa, tự động dừng tác vụ dịch AI đang chạy, ẩn đề gốc và stream bản tóm tắt tiếng Việt theo từng token (`<tokens/sec>t/s <số tokens> tokens`) với cấu trúc rõ ràng (`Mô tả bài toán`, `Đầu vào`, `Đầu ra`, `Giới hạn`, `Ghi chú`, `Lưu ý`) và vẫn giữ nguyên phần ví dụ cùng ghi chú test case.
+   - **💡 Tạo Hint (AI)**: Nút ở cuối bài đọc **đề bài gốc**, tạo 2–3+ gợi ý theo cấp độ tăng dần dạng JSON và hiển thị thành từng thẻ đóng/mở khi hoàn tất để tránh spoil giữa chừng.
+   - **🔍 Check lỗi sai (AI)**: Trên các trang bài nộp Codeforces chưa được `Accepted` (bài public), tự động lấy đề gốc từ link bài tập kết hợp mã nguồn và trạng thái chấm (ví dụ `Time limit exceeded on test 7`, `Wrong answer on test 5`) để phân tích nguyên nhân lỗi và gợi ý cách sửa.
+   - **Hỗ trợ Markdown & Toán học chuẩn**: Render mượt mà Markdown (code block ```` ``` ````, danh sách số/gạch đầu dòng, bảng, trích dẫn) cùng cả công thức toán kiểu Codeforces (`$$$...$$$`, `$$$$$$...$$$$$$`) lẫn Markdown/LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) qua KaTeX.
+5. **Hỗ trợ đa nền tảng Online Judges**:
+   - Bật/tắt linh hoạt từng nền tảng ngay trong Popup: **Codeforces** (đầy đủ tính năng), **CSES** (dịch EN/VI + AI Tóm tắt/Hint), **VJudge** (hình nền tùy chỉnh) và **VNOJ**.
+6. **Chế độ Giao diện Tối & Sáng (Dark & Light Mode)**:
    - Công tắc chuyển đổi giao diện sáng/tối trực tiếp trên thanh menu Codeforces.
    - Bảng màu tương phản tối ưu, phối hợp hài hòa với nền kính mờ (Frosted Glassmorphism).
-5. **Cập nhật tức thì (Real-time)**:
-   - Khi bạn đổi ảnh hoặc kéo thanh trượt trong popup, trang Codeforces đang mở sẽ đổi ngay lập tức mà không cần phải tải lại trang.
-6. **Không bị giật chớp trắng khi tải trang**:
+7. **Cập nhật tức thì (Real-time)**:
+   - Khi bạn đổi ảnh hoặc kéo thanh trượt trong popup, trang web đang mở sẽ đổi ngay lập tức mà không cần phải tải lại trang.
+8. **Không bị giật chớp trắng khi tải trang**:
    - Sử dụng `run_at: "document_start"` và chèn CSS động giúp hình nền hiển thị ngay từ khung hình đầu tiên.
-7. **Tùy chỉnh linh hoạt**:
+9. **Tùy chỉnh linh hoạt**:
    - **Bật / Tắt**: Công tắc chuyển đổi nhanh để về nền trắng mặc định bất cứ lúc nào.
    - **Độ mờ (Blur)**: Làm mờ nhẹ nền (0 - 25px) giúp tập trung đọc đề bài và code hơn.
    - **Lớp tối (Dim / Dark overlay)**: Phủ một lớp tối (0 - 80%) để hình nền không bị chói mắt.
