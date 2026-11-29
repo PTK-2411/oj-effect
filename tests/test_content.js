@@ -2191,10 +2191,10 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
 
   console.log('✓ Test 41 passed: Personal Profile Sidebar Unboxing & Media Under 100MB verified');
 
-  // Test 42: WebM playback fix, chilling-cat fallback and version 1.6.1 Alpha verification
+  // Test 42: WebM playback fix, chilling-cat fallback and version 1.7.0 Alpha verification
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
-  assert.strictEqual(manifest.version, '1.6.1', 'Manifest version must be 1.6.1');
-  assert.strictEqual(manifest.version_name, 'v1.6.1 Alpha', 'Manifest version_name must be v1.6.1 Alpha');
+  assert.strictEqual(manifest.version, '1.7.0', 'Manifest version must be 1.7.0');
+  assert.strictEqual(manifest.version_name, 'v1.7.0 Alpha', 'Manifest version_name must be v1.7.0 Alpha');
 
   const webRes = manifest.web_accessible_resources[0].resources;
   assert(webRes.includes('assets/chilling-cat.webm'), 'manifest resources must include chilling-cat.webm');
@@ -2204,7 +2204,7 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(fs.existsSync(path.join(__dirname, '../assets/chilling-cat.mp4')), 'chilling-cat.mp4 must exist');
 
   const popupHtml = fs.readFileSync(path.join(__dirname, '../popup/popup.html'), 'utf8');
-  assert(popupHtml.includes('v1.6.1 Alpha'), 'popup.html must display v1.6.1 Alpha');
+  assert(popupHtml.includes('v1.7.0 Alpha'), 'popup.html must display v1.7.0 Alpha');
 
   const popupJs = fs.readFileSync(path.join(__dirname, '../popup/popup.js'), 'utf8');
   assert(popupJs.includes("currentSettings.bgImage.includes('assets/chilling-cat')"), 'popup.js must normalize chilling-cat');
@@ -2213,7 +2213,7 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(contentCode.includes("bgImage.includes('assets/chilling-cat')"), 'content.js must normalize chilling-cat');
   assert(contentCode.includes('_cfErrorHandlerAdded'), 'content.js must include video error fallback');
 
-  console.log('✓ Test 42 passed: Chilling Cat WebM/MP4 dual compatibility and v1.6.1 Alpha verified');
+  console.log('✓ Test 42 passed: Chilling Cat WebM/MP4 dual compatibility and v1.7.0 Alpha verified');
 
   // ==========================================
   // Test 43: Google Translate Draft First -> AI Replacement
@@ -2371,6 +2371,20 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(contentCode.includes('if (!isCSES && hasVisualChange)'), 'CSES must NOT apply custom background settings');
   assert(cssStyles.includes('#cses-lang-flags') && cssStyles.includes('.cses-lang-flag-btn.active'), 'content.css must style CSES dual language flag switcher');
   console.log('✓ Test 47 passed: CSES (cses.fi) Dual Flags & Translation verified');
+
+  // ==========================================
+  // Test 48: AI Problem Summarizer Button & Missing API Key Prompt
+  // ==========================================
+  console.log('Test 48: AI Problem Summarizer Button & Missing API Key Prompt');
+  assert(contentCode.includes('function setupAiSummaryButton'), 'content.js must define setupAiSummaryButton');
+  assert(contentCode.includes('function extractProblemTextForSummary'), 'content.js must define extractProblemTextForSummary');
+  assert(contentCode.includes('function formatAiSummaryHtml'), 'content.js must define formatAiSummaryHtml');
+  assert(contentCode.includes('cf-ai-summary-btn') && contentCode.includes('cf-ai-summary-box'), 'content.js must render AI summary button and box');
+  assert(contentCode.includes("action: 'summarizeProblem'"), 'content.js must dispatch summarizeProblem action to background');
+  assert(contentCode.includes('showMissingKeyNotice'), 'content.js must prompt user to enter API key when missing');
+  assert(contentCode.includes('setOriginalProblemHidden') && cssStyles.includes('.cf-summary-hidden'), 'AI summary must replace original problem statement cleanly and support toggling back');
+  assert(cssStyles.includes('#cf-ai-summary-btn') && cssStyles.includes('#cf-ai-summary-box'), 'content.css must style AI summary button and box');
+  console.log('✓ Test 48 passed: AI Problem Summarizer Button & Missing API Key Prompt verified');
 
   console.log('\nALL content.js TESTS PASSED SUCCESSFULLY!');
 }

@@ -823,6 +823,43 @@ async function runTests() {
   assert.strictEqual(storageData.bgImageOriginal, 'https://example.com/cool-video.mp4', 'Original URL reference must be saved in bgImageOriginal');
   console.log('✓ Test 11 passed: Media downloaded locally in background while on-screen playback remains uninterrupted');
 
+  // Test 12: AI Problem Summarizer (NO_API_KEY error & xKiro/Gemini summary)
+  console.log('Test 12: AI Problem Summarizer (NO_API_KEY check & AI summary generation)');
+  const resNoKey = await sendMessage({
+    action: 'summarizeProblem',
+    problemText: 'Find sum of n numbers.',
+    engine: 'google',
+    geminiApiKey: '',
+    xkiroApiKey: ''
+  });
+  assert.strictEqual(resNoKey.success, false, 'summarizeProblem without API key must fail');
+  assert.strictEqual(resNoKey.code, 'NO_API_KEY', 'summarizeProblem without API key must return NO_API_KEY code');
+
+  fetchCalls = [];
+  fetchHandler = async (url, opts) => {
+    assert.strictEqual(url, 'https://api.xkiro.com/v1/chat/completions');
+    const body = JSON.parse(opts.body);
+    assert.strictEqual(body.model, 'qwen/qwen3.8-omni-flash:free');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: '- **Yêu cầu:** Tính tổng $n$ số.\n- **Đầu vào:** Số nguyên $n$.' } }]
+      })
+    };
+  };
+  const resSummary = await sendMessage({
+    action: 'summarizeProblem',
+    problemText: 'Given an integer n, find the sum.',
+    engine: 'xkiro',
+    xkiroApiKey: 'valid-xkiro-key',
+    xkiroModel: 'qwen/qwen3.8-omni-flash:free'
+  });
+  assert.strictEqual(resSummary.success, true, 'summarizeProblem with valid xKiro key must succeed');
+  assert.strictEqual(resSummary.engine, 'xkiro');
+  assert(resSummary.summary.includes('Tính tổng'), 'Summary text must be returned');
+  console.log('✓ Test 12 passed: AI Problem Summarizer verified');
+
   console.log('\nALL background.js TESTS PASSED SUCCESSFULLY!');
 }
 

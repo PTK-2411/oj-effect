@@ -853,6 +853,7 @@
     '.sample-test', '.input', '.output', '.test-example-line',
     'a[href*="/profile/"]', 'a[class*="user-"]', 'a[class*="rated-"]', '[class*="user-"]', '[class*="rated-"]', '.rated-user',
     '#cf-theme-toggle-btn', '#cf-header-streak', '#cf-lang-vn-btn',
+    '#cf-ai-summary-bar', '#cf-ai-summary-box',
     '.cf-translate-toggle-btn', '.cf-problem-translate-bar', '.cf-topic-translate-bar', '.cf-comment-trans-link',
     // Problem index columns (A, B, C, D...)
     'td.id', 'th.id', '.id.left', 'td.id.left', 'th.id.left', 'table.problems td.id', 'table.problems th.id', 'table.rtable td.id', 'table.rtable th.id'
@@ -4112,6 +4113,375 @@
     ]);
   }
 
+  // =========================================================
+  // AI Problem Summarizer Button & Summary Box (Codeforces + CSES)
+  // =========================================================
+
+  function escapeSummaryHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatAiSummaryHtml(rawText) {
+    const mathTokens = [];
+    const safeSource = String(rawText || '');
+
+    // Preserve $$...$$ and $...$ math expressions before HTML escaping
+    const withTokens = safeSource
+      .replace(/\$\$([\s\S]*?)\$\$/g, (_, tex) => {
+        const idx = mathTokens.length;
+        mathTokens.push({ tex: tex.trim(), display: true });
+        return `@@CF_MATH_${idx}@@`;
+      })
+      .replace(/\$([^$\n]+?)\$/g, (_, tex) => {
+        const idx = mathTokens.length;
+        mathTokens.push({ tex: tex.trim(), display: false });
+        return `@@CF_MATH_${idx}@@`;
+      });
+
+    const lines = withTokens.split(/\r?\n/);
+    let html = '';
+    let inList = false;
+
+    const formatInline = (text) => {
+      let escaped = escapeSummaryHtml(text);
+      escaped = escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      escaped = escaped.replace(/`([^`]+?)`/g, '<code>$1</code>');
+      escaped = escaped.replace(/@@CF_MATH_(\d+)@@/g, (_, idxStr) => {
+        const tok = mathTokens[Number(idxStr)];
+        if (!tok) return '';
+        if (typeof window !== 'undefined' && window.katex && typeof window.katex.renderToString === 'function') {
+          try {
+            return window.katex.renderToString(tok.tex, { displayMode: tok.display, throwOnError: false });
+          } catch (e) {}
+        }
+        return `<code>${escapeSummaryHtml(tok.tex)}</code>`;
+      });
+      return escaped;
+    };
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        if (inList) {
+          html += '</ul>';
+          inList = false;
+        }
+        continue;
+      }
+      const listMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+      const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+      const sectionHeaderRegex = /^(?:\*\*|__)?(?:Mô tả bài toán|Đầu vào|Đầu ra|Giới hạn|Ghi chú test case|Ghi chú|Lưu ý|Yêu cầu)(?:\s*\([^)]*\))?(?:\*\*|__)?\s*:/i;
+      if (listMatch && !sectionHeaderRegex.test(listMatch[1])) {
+        if (!inList) {
+          html += '<ul>';
+          inList = true;
+        }
+        html += `<li>${formatInline(listMatch[1])}</li>`;
+      } else if (listMatch) {
+        if (inList) {
+          html += '</ul>';
+          inList = false;
+        }
+        html += `<p style="margin: 6px 0 4px 0;">${formatInline(listMatch[1])}</p>`;
+      } else if (headingMatch) {
+        if (inList) {
+          html += '</ul>';
+          inList = false;
+        }
+        html += `<p style="margin: 8px 0 4px 0;"><strong>${formatInline(headingMatch[1])}</strong></p>`;
+      } else {
+        if (inList) {
+          html += '</ul>';
+          inList = false;
+        }
+        html += `<p style="margin: 4px 0;">${formatInline(trimmed)}</p>`;
+      }
+    }
+    if (inList) html += '</ul>';
+    return html;
+  }
+
+  function extractProblemTextForSummary() {
+    if (typeof document === 'undefined') return '';
+    if (isCSES) {
+      const md = document.querySelector('.content .md');
+      if (!md) return '';
+      const parts = [];
+      const h1 = document.querySelector('.navigation .title-block > h1');
+      if (h1 && h1.textContent) parts.push('Title: ' + h1.textContent.trim());
+      const constraints = document.querySelector('.task-constraints');
+      if (constraints && constraints.textContent) parts.push(constraints.textContent.replace(/\s+/g, ' ').trim());
+
+      const clone = md.cloneNode(true);
+      clone.querySelectorAll('#cf-ai-summary-bar, #cf-ai-summary-box, style, script').forEach(n => n.remove());
+      clone.querySelectorAll('.math').forEach(mathEl => {
+        const ann = mathEl.querySelector('annotation[encoding="application/x-tex"]');
+        const tex = ann ? ann.textContent.trim() : mathEl.textContent.trim();
+        mathEl.replaceWith(document.createTextNode(`$${tex}$`));
+      });
+      parts.push((clone.innerText || clone.textContent || '').trim());
+      return parts.join('\n\n');
+    }
+
+    const ps = document.querySelector('.problem-statement');
+    if (!ps) return '';
+    const clone = ps.cloneNode(true);
+    clone.querySelectorAll('#cf-ai-summary-bar, #cf-ai-summary-box, .MathJax_Preview, .MJX_Assistive_MathML, mjx-assistive-mml, style').forEach(n => n.remove());
+    // Replace KaTeX rendered math (from translator) with clean LaTeX source
+    clone.querySelectorAll('.katex-display, .katex').forEach(katexEl => {
+      if (katexEl.parentElement && katexEl.parentElement.closest('.katex-display')) return;
+      const ann = katexEl.querySelector('annotation[encoding="application/x-tex"]');
+      if (ann && ann.textContent) {
+        katexEl.replaceWith(document.createTextNode(`$${ann.textContent.trim()}$`));
+      }
+    });
+    clone.querySelectorAll('script[type*="math"]').forEach(sc => {
+      const tex = (sc.textContent || '').trim();
+      const prev = sc.previousElementSibling;
+      if (prev && prev.classList && prev.classList.contains('MathJax')) {
+        prev.remove();
+      }
+      sc.replaceWith(document.createTextNode(`$${tex}$`));
+    });
+    clone.querySelectorAll('script').forEach(n => n.remove());
+    return (clone.innerText || clone.textContent || '').trim();
+  }
+
+  function setupAiSummaryButton() {
+    if (typeof document === 'undefined') return;
+    if (isBgOnlySite) return;
+    if (document.getElementById('cf-ai-summary-bar')) return;
+
+    let mountParent = null;
+    let insertBeforeNode = null;
+
+    if (isCSES) {
+      const md = document.querySelector('.content .md');
+      if (!md || !md.parentElement) return;
+      mountParent = md.parentElement;
+      insertBeforeNode = md;
+    } else {
+      const ps = document.querySelector('.problem-statement');
+      if (!ps) return;
+      mountParent = ps;
+      const headerEl = ps.querySelector(':scope > .header');
+      insertBeforeNode = headerEl ? headerEl.nextSibling : ps.firstChild;
+    }
+
+    const bar = document.createElement('div');
+    bar.id = 'cf-ai-summary-bar';
+
+    const row = document.createElement('div');
+    row.className = 'cf-ai-summary-actions-row';
+
+    const btn = document.createElement('button');
+    btn.id = 'cf-ai-summary-btn';
+    btn.type = 'button';
+    btn.textContent = '✨ Tóm tắt đề (AI)';
+
+    const retryBtn = document.createElement('button');
+    retryBtn.id = 'cf-ai-summary-retry-btn';
+    retryBtn.type = 'button';
+    retryBtn.textContent = '🔄 Tóm tắt lại';
+
+    const box = document.createElement('div');
+    box.id = 'cf-ai-summary-box';
+
+    let hasLoadedSummary = false;
+    let isShowingSummary = false;
+    let isLoading = false;
+
+    const setOriginalProblemHidden = (hide) => {
+      if (isCSES) {
+        const md = document.querySelector('.content .md');
+        if (!md) return;
+        let seenExample = false;
+        Array.from(md.children || []).forEach(child => {
+          if (child.id === 'example' || /^(example|ví dụ)/i.test((child.textContent || '').trim())) {
+            seenExample = true;
+          }
+          if (seenExample) return; // Keep sample tests visible
+          if (hide) {
+            child.classList.add('cf-summary-hidden');
+          } else {
+            child.classList.remove('cf-summary-hidden');
+          }
+        });
+      } else {
+        const ps = document.querySelector('.problem-statement');
+        if (!ps) return;
+        Array.from(ps.children || []).forEach(child => {
+          if (
+            child.id === 'cf-ai-summary-bar' ||
+            child.classList.contains('header') ||
+            child.classList.contains('sample-tests') ||
+            child.classList.contains('note')
+          ) {
+            return; // Keep problem header, summary bar, sample tests, and test case notes
+          }
+          if (hide) {
+            child.classList.add('cf-summary-hidden');
+          } else {
+            child.classList.remove('cf-summary-hidden');
+          }
+        });
+      }
+    };
+
+    const showOriginalProblem = () => {
+      isShowingSummary = false;
+      setOriginalProblemHidden(false);
+      box.classList.remove('visible');
+      retryBtn.classList.remove('visible');
+      btn.textContent = '✨ Tóm tắt đề (AI)';
+    };
+
+    const showMissingKeyNotice = (msgText) => {
+      setOriginalProblemHidden(false);
+      retryBtn.classList.remove('visible');
+      box.classList.add('visible');
+      box.innerHTML = `<div class="cf-ai-summary-body cf-ai-summary-error">⚠️ ${escapeSummaryHtml(msgText)}</div>`;
+      if (typeof showCfToast === 'function') {
+        showCfToast('⚠️ Chưa nhập API Key (Gemini hoặc xKiro) trong Popup!', 3500);
+      }
+    };
+
+    const runSummary = () => {
+      if (isLoading) return;
+
+      const eng = currentTranslationEngine || 'google';
+      const hasGemini = Boolean((currentGeminiApiKey || '').trim());
+      const hasXkiro = Boolean((currentXkiroApiKey || '').trim());
+
+      if (eng === 'gemini' && !hasGemini) {
+        showMissingKeyNotice('Bạn đang chọn Gemini nhưng chưa nhập Gemini API Key. Vui lòng mở popup tiện ích OJ Effect để nhập API Key!');
+        return;
+      }
+      if (eng === 'xkiro' && !hasXkiro) {
+        showMissingKeyNotice('Bạn đang chọn xKiro nhưng chưa nhập xKiro API Key. Vui lòng mở popup tiện ích OJ Effect để nhập API Key!');
+        return;
+      }
+      if (eng === 'google' && !hasGemini && !hasXkiro) {
+        showMissingKeyNotice('Bạn chưa nhập API Key (Gemini hoặc xKiro). Vui lòng mở popup tiện ích OJ Effect để nhập API Key trước khi dùng AI tóm tắt đề!');
+        return;
+      }
+
+      const problemText = extractProblemTextForSummary();
+      if (!problemText) {
+        showMissingKeyNotice('Không tìm thấy nội dung đề bài để tóm tắt.');
+        return;
+      }
+
+      // Stop any ongoing AI translation task and hide the original problem immediately while streaming summary
+      currentTranslationSession++;
+      activeTranslationTasks = 0;
+      completedTranslationTasks = 0;
+      hideTranslationProgress();
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        try {
+          chrome.runtime.sendMessage({ action: 'cancelTranslations' }, () => {});
+        } catch (e) {}
+      }
+
+      isLoading = true;
+      btn.disabled = true;
+      retryBtn.disabled = true;
+      btn.textContent = '⏳ Đang tóm tắt...';
+      setOriginalProblemHidden(true);
+      box.classList.add('visible');
+      box.innerHTML = `<div class="cf-ai-summary-body">⏳ AI đang đọc và tóm tắt ngắn gọn đề bài... 0.0t/s 0 tokens</div>`;
+
+      const summaryId = `summary_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const summaryStreamListener = (msg) => {
+        if (msg && msg.action === 'summaryStreamProgress' && msg.summaryId === summaryId && isLoading) {
+          const bodyEl = box.querySelector('.cf-ai-summary-body');
+          if (bodyEl) {
+            const statusText = `⏳ AI đang đọc và tóm tắt ngắn gọn đề bài... ${msg.tokensPerSec}t/s ${msg.tokens} tokens`;
+            if (msg.partialText) {
+              bodyEl.innerHTML = `<div class="cf-ai-summary-status" style="opacity:0.8;font-size:0.9em;margin-bottom:8px;">${escapeSummaryHtml(statusText)}</div>${formatAiSummaryHtml(msg.partialText)}`;
+            } else {
+              bodyEl.textContent = statusText;
+            }
+          }
+        }
+      };
+      chrome.runtime.onMessage.addListener(summaryStreamListener);
+
+      chrome.runtime.sendMessage({
+        action: 'summarizeProblem',
+        summaryId,
+        problemText,
+        engine: eng,
+        geminiApiKey: currentGeminiApiKey,
+        geminiModel: currentGeminiModel,
+        geminiCustomModel: currentGeminiCustomModel,
+        xkiroApiKey: currentXkiroApiKey,
+        xkiroModel: currentXkiroModel
+      }, (response) => {
+        chrome.runtime.onMessage.removeListener(summaryStreamListener);
+        isLoading = false;
+        btn.disabled = false;
+        retryBtn.disabled = false;
+
+        if (response && response.success && response.summary) {
+          hasLoadedSummary = true;
+          isShowingSummary = true;
+          setOriginalProblemHidden(true);
+          btn.textContent = '📄 Xem đề gốc';
+          retryBtn.classList.add('visible');
+          box.classList.add('visible');
+          box.innerHTML = `<div class="cf-ai-summary-body">${formatAiSummaryHtml(response.summary)}</div>`;
+        } else if (response && response.code === 'NO_API_KEY') {
+          btn.textContent = '✨ Tóm tắt đề (AI)';
+          showMissingKeyNotice(response.error || 'Vui lòng nhập API Key (Gemini hoặc xKiro) trong Popup tiện ích!');
+        } else {
+          btn.textContent = '✨ Tóm tắt đề (AI)';
+          setOriginalProblemHidden(false);
+          retryBtn.classList.remove('visible');
+          const errMsg = (response && response.error) || 'Không thể kết nối AI để tóm tắt đề.';
+          box.classList.add('visible');
+          box.innerHTML = `<div class="cf-ai-summary-body cf-ai-summary-error">❌ ${escapeSummaryHtml(errMsg)}</div>`;
+        }
+      });
+    };
+
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (hasLoadedSummary) {
+        if (isShowingSummary) {
+          showOriginalProblem();
+        } else {
+          isShowingSummary = true;
+          setOriginalProblemHidden(true);
+          box.classList.add('visible');
+          retryBtn.classList.add('visible');
+          btn.textContent = '📄 Xem đề gốc';
+        }
+        return;
+      }
+      runSummary();
+    });
+
+    retryBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hasLoadedSummary = false;
+      runSummary();
+    });
+
+    row.appendChild(btn);
+    row.appendChild(retryBtn);
+    bar.appendChild(row);
+    bar.appendChild(box);
+    mountParent.insertBefore(bar, insertBeforeNode);
+  }
+
   let isInitialized = false;
 
   function checkAndInit() {
@@ -4122,6 +4492,7 @@
     if (isCSES) {
       if (!document.body) return;
       renderCsesLanguageFlags(currentCsesLang);
+      setupAiSummaryButton();
       if (!isInitialized) {
         isInitialized = true;
         chrome.storage.local.get([
@@ -4190,6 +4561,7 @@
     initStreakTracker();
     setupRatingTooltipHandler();
     setupFaceboxSubmissionHandler();
+    setupAiSummaryButton();
     alignTableColumns();
     styleSubmissionVerdicts();
     fixSideboxFormButtons();

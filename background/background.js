@@ -420,10 +420,17 @@ async function readSSEStream(response, onTextDelta) {
   return fullText;
 }
 
+const activeTranslationAbortControllers = new Set();
+
 // Execute prompt on Gemini API with model fallback sequence and optional SSE streaming
-async function executeGeminiPrompt(prompt, apiKey, preferredModel, customModel, onChunk) {
+async function executeGeminiPrompt(prompt, apiKey, preferredModel, customModel, onChunk, signal) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('Chưa cấu hình Gemini API Key. Vui lòng mở popup tiện ích để nhập API Key từ aistudio.google.com.');
+  }
+
+  const safePrompt = (typeof prompt === 'string' ? prompt : String(prompt || '')).trim();
+  if (!safePrompt) {
+    throw new Error('Nội dung prompt gửi tới Gemini bị rỗng.');
   }
 
   const cleanKey = apiKey.trim();
@@ -471,8 +478,9 @@ async function executeGeminiPrompt(prompt, apiKey, preferredModel, customModel, 
       const resp = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        ...(signal ? { signal } : {}),
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{ role: 'user', parts: [{ text: safePrompt }] }],
           generationConfig: {
             temperature: 0.1,
             maxOutputTokens: 4096
@@ -519,6 +527,9 @@ async function executeGeminiPrompt(prompt, apiKey, preferredModel, customModel, 
       const finishReason = typeof resData !== 'undefined' ? (resData.candidates?.[0]?.finishReason || resData.promptFeedback?.blockReason) : '';
       throw new Error(`Model ${model} không trả về văn bản phản hồi (Lý do: ${finishReason || 'Unknown'})`);
     } catch (err) {
+      if ((err && err.name === 'AbortError') || (signal && signal.aborted)) {
+        throw err;
+      }
       lastError = err;
       console.warn(`[CF Translator] Model ${model} gặp lỗi:`, err.message);
       if (err.message && err.message.includes('không hợp lệ')) {
@@ -578,7 +589,7 @@ ${text}`;
 const DEFAULT_XKIRO_MODEL = 'qwen/qwen3.8-omni-flash:free';
 
 // xKiro Prompt Execution with optional SSE streaming
-async function executeXkiroPrompt(prompt, apiKey, model = DEFAULT_XKIRO_MODEL, onChunk) {
+async function executeXkiroPrompt(prompt, apiKey, model = DEFAULT_XKIRO_MODEL, onChunk, signal) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('Chưa cấu hình xKiro API Key. Vui lòng mở popup tiện ích để nhập API Key từ xkiro.com.');
   }
@@ -593,6 +604,7 @@ async function executeXkiroPrompt(prompt, apiKey, model = DEFAULT_XKIRO_MODEL, o
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${cleanKey}`
     },
+    ...(signal ? { signal } : {}),
     body: JSON.stringify({
       model: targetModel,
       messages: [
@@ -701,7 +713,7 @@ async function handleTranslation(text, engine, geminiApiKey, geminiModel, gemini
 }
 
 // Unified Batch Translation Handler with progressive streaming delivery
-async function handleBatchTranslation(items, engine, geminiApiKey, geminiModel, geminiCustomModel, xkiroApiKey, onItemReady, xkiroModel) {
+async function handleBatchTranslation(items, engine, geminiApiKey, geminiModel, geminiCustomModel, xkiroApiKey, onItemReady, xkiroModel, signal) {
   if (!Array.isArray(items) || items.length === 0) return [];
   await initCachePromise;
 
@@ -882,7 +894,7 @@ ${promptBody}`;
       };
 
       try {
-        const batchOutput = await executeGeminiPrompt(fullPrompt, geminiApiKey, geminiModel, geminiCustomModel, handleStreamDelta);
+        const batchOutput = await executeGeminiPrompt(fullPrompt, geminiApiKey, geminiModel, geminiCustomModel, handleStreamDelta, signal);
 
         // Emit final item upon stream completion
         if (nextItemToEmit === batchIndices.length - 1) {
@@ -948,6 +960,9 @@ ${promptBody}`;
           }
         }
       } catch (err) {
+        if ((err && err.name === 'AbortError') || (signal && signal.aborted)) {
+          throw err;
+        }
         console.warn('[CF Translator] Batch Gemini thất bại, tự động chuyển Google Translate batch:', err.message);
         // Fall back directly to Google Translate batch
         const transList = await translateBatchWithGoogle(batchTexts);
@@ -1068,7 +1083,7 @@ ${promptBody}`;
       };
 
       try {
-        const batchOutput = await executeXkiroPrompt(fullPrompt, xkiroApiKey, xkiroModel || DEFAULT_XKIRO_MODEL, handleStreamDelta);
+        const batchOutput = await executeXkiroPrompt(fullPrompt, xkiroApiKey, xkiroModel || DEFAULT_XKIRO_MODEL, handleStreamDelta, signal);
 
         // Emit final item upon stream completion
         if (nextItemToEmit === batchIndices.length - 1) {
@@ -1134,6 +1149,9 @@ ${promptBody}`;
           }
         }
       } catch (err) {
+        if ((err && err.name === 'AbortError') || (signal && signal.aborted)) {
+          throw err;
+        }
         console.warn('[CF Translator] Batch xKiro thất bại, tự động chuyển Google Translate batch:', err.message);
         const transList = await translateBatchWithGoogle(batchTexts);
         for (let b = 0; b < batchIndices.length; b++) {
@@ -1238,6 +1256,85 @@ async function testXKiroConnection(apiKey, model = DEFAULT_XKIRO_MODEL) {
   return { valid: true, model: targetModel };
 }
 
+// AI Problem Summarizer (concise yet complete competitive programming summary)
+async function handleProblemSummary(problemText, engine, geminiApiKey, geminiModel, geminiCustomModel, xkiroApiKey, xkiroModel, onChunk) {
+  const cleanText = (problemText || '').trim();
+  if (!cleanText) {
+    throw new Error('Không tìm thấy nội dung đề bài để tóm tắt.');
+  }
+
+  const cleanGeminiKey = (geminiApiKey || '').trim();
+  const cleanXkiroKey = (xkiroApiKey || '').trim();
+
+  let chosenEngine = '';
+  if (engine === 'gemini') {
+    if (!cleanGeminiKey) {
+      const err = new Error('Chưa nhập Gemini API Key. Vui lòng mở popup tiện ích để nhập API Key!');
+      err.code = 'NO_API_KEY';
+      throw err;
+    }
+    chosenEngine = 'gemini';
+  } else if (engine === 'xkiro') {
+    if (!cleanXkiroKey) {
+      const err = new Error('Chưa nhập xKiro API Key. Vui lòng mở popup tiện ích để nhập API Key!');
+      err.code = 'NO_API_KEY';
+      throw err;
+    }
+    chosenEngine = 'xkiro';
+  } else {
+    // When engine is 'google' or unspecified, use whichever AI key is available
+    if (cleanGeminiKey) {
+      chosenEngine = 'gemini';
+    } else if (cleanXkiroKey) {
+      chosenEngine = 'xkiro';
+    } else {
+      const err = new Error('Bạn chưa nhập API Key (Gemini hoặc xKiro). Vui lòng mở popup tiện ích để nhập API Key trước khi dùng AI tóm tắt đề!');
+      err.code = 'NO_API_KEY';
+      throw err;
+    }
+  }
+
+  const prompt = `Bạn là chuyên gia lập trình thi đấu (Competitive Programming). Hãy viết bản tóm tắt đề bài bằng tiếng Việt để người thi chỉ cần đọc bản tóm tắt này là hiểu ĐẦY ĐỦ 100% ĐỀ BÀI và code giải chính xác.
+
+QUY TẮC BẮT BUỘC:
+1. TUYỆT ĐỐI KHÔNG xuất ra quá trình suy nghĩ, nháp, tự sửa chữa, phân tích thuật toán hay lời mở đầu/kết thúc. CHỈ xuất ra duy nhất các mục tóm tắt cuối cùng theo đúng cấu trúc dưới đây.
+2. Cắt bỏ phần kể chuyện/bối cảnh dài dòng (flavor text), nhưng KHÔNG ĐƯỢC bỏ sót bất kỳ định nghĩa, quy tắc, phép biến đổi, điều kiện biên, chỉ số (0-based/1-based) hay chi tiết logic nào của đề bài.
+3. Không gợi ý thuật toán hay lời giải.
+4. Giữ nguyên toàn bộ ký hiệu toán học trong cặp $...$, tên biến, số liệu và từ khóa in ra (như YES/NO).
+
+Chỉ xuất ra đúng cấu trúc sau (KHÔNG dùng dấu gạch đầu dòng '-' hoặc '*' ở đầu các tiêu đề mục, và KHÔNG ghi chữ "(nếu có)" vào tiêu đề):
+**Mô tả bài toán:** Nêu đầy đủ và chính xác đối tượng, quy tắc/phép biến đổi, định nghĩa các khái niệm và mục tiêu cần tính/tìm.
+**Đầu vào:** Ghi rõ từng dòng, từng biến, kích thước mảng/đồ thị và số lượng test $t$ (nếu có). Nếu Đầu vào có nhiều hơn 1 dòng/thành phần, tách mỗi dòng/thành phần thành một gạch đầu dòng '-' riêng bên dưới.
+**Đầu ra:** Định dạng kết quả chính xác cần in ra.
+**Giới hạn:**
+- Mỗi điều kiện/ràng buộc giá trị biến viết trên một dòng gạch đầu dòng '-' riêng (kể cả giới hạn tổng $\\sum n$, $\\sum m$ nếu có).
+**Ghi chú:** (Chỉ xuất mục này nếu đề bài có phần Note/Ghi chú test case; bỏ qua hoàn toàn nếu đề không có)
+- Mỗi test case ví dụ viết trên một dòng gạch đầu dòng '-' riêng (ví dụ: "- Test 1: ...").
+**Lưu ý:** (Chỉ xuất mục này nếu đề có lưu ý đặc biệt quan trọng; bỏ qua nếu không có)
+- Các ghi chú làm rõ hoặc trường hợp đặc biệt quan trọng từ đề bài.
+
+Đề bài:
+${cleanText.slice(0, 12000)}`;
+
+  let summary = '';
+  if (chosenEngine === 'gemini') {
+    summary = await executeGeminiPrompt(prompt, cleanGeminiKey, geminiModel, geminiCustomModel, onChunk);
+  } else {
+    summary = await executeXkiroPrompt(prompt, cleanXkiroKey, xkiroModel || DEFAULT_XKIRO_MODEL, onChunk);
+  }
+
+  let cleanSummary = (summary || '').trim();
+  // Strip <think>...</think> blocks if any reasoning model outputs them
+  cleanSummary = cleanSummary.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  // Strip any leaked draft/plan preamble before final summary marker
+  const finalMarkerMatch = cleanSummary.match(/(?:^|\n)---\s*\n+(?:\*?Dưới đây là bản tóm tắt[^:\n]*:?\*?\s*\n+)?([\s\S]+)$/i);
+  if (finalMarkerMatch && finalMarkerMatch[1] && /(Mô tả bài toán|Đầu vào|Yêu cầu)/i.test(finalMarkerMatch[1])) {
+    cleanSummary = finalMarkerMatch[1].trim();
+  }
+
+  return { summary: cleanSummary, engine: chosenEngine };
+}
+
 // Listen for messages from popup or content script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message && message.action === 'cacheMedia') {
@@ -1263,9 +1360,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: false, error: err.message });
       });
     return true; // Keep message channel open for async response
+  } else if (message && message.action === 'cancelTranslations') {
+    activeTranslationAbortControllers.forEach(ctrl => {
+      try { ctrl.abort(); } catch (e) {}
+    });
+    activeTranslationAbortControllers.clear();
+    sendResponse({ success: true });
+    return false;
   } else if (message && message.action === 'translateBatch') {
     const tabId = sender && sender.tab && sender.tab.id ? sender.tab.id : null;
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (abortController) {
+      activeTranslationAbortControllers.add(abortController);
+    }
     const onItemReady = (idx, text, isDraft = false) => {
+      if (abortController && abortController.signal.aborted) return;
       if (tabId && message.batchId && typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.sendMessage) {
         chrome.tabs.sendMessage(tabId, {
           action: 'streamItemReady',
@@ -1285,13 +1394,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       message.geminiCustomModel,
       message.xkiroApiKey,
       onItemReady,
-      message.xkiroModel
+      message.xkiroModel,
+      abortController ? abortController.signal : undefined
     )
       .then(translatedItems => {
         sendResponse({ success: true, texts: translatedItems });
       })
       .catch(err => {
-        sendResponse({ success: false, error: err.message });
+        sendResponse({ success: false, aborted: err && err.name === 'AbortError', error: err.message });
+      })
+      .finally(() => {
+        if (abortController) {
+          activeTranslationAbortControllers.delete(abortController);
+        }
       });
     return true;
   } else if (message && message.action === 'testGeminiKey') {
@@ -1310,6 +1425,49 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       })
       .catch(err => {
         sendResponse({ success: false, error: err.message });
+      });
+    return true;
+  } else if (message && message.action === 'summarizeProblem') {
+    const tabId = sender && sender.tab && sender.tab.id ? sender.tab.id : null;
+    const summaryId = message.summaryId || null;
+    const startTime = Date.now();
+    let streamedChars = 0;
+    let streamedText = '';
+
+    const onChunk = (chunkText) => {
+      if (!chunkText) return;
+      streamedChars += chunkText.length;
+      streamedText += chunkText;
+      const now = Date.now();
+      if (tabId && summaryId && typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.sendMessage) {
+        const tokens = Math.max(1, Math.round(streamedChars / 3.8));
+        const elapsedSec = Math.max(0.05, (now - startTime) / 1000);
+        const tokensPerSec = (tokens / elapsedSec).toFixed(1);
+        chrome.tabs.sendMessage(tabId, {
+          action: 'summaryStreamProgress',
+          summaryId,
+          tokens,
+          tokensPerSec,
+          partialText: streamedText
+        }).catch(() => {});
+      }
+    };
+
+    handleProblemSummary(
+      message.problemText,
+      message.engine,
+      message.geminiApiKey,
+      message.geminiModel,
+      message.geminiCustomModel,
+      message.xkiroApiKey,
+      message.xkiroModel,
+      onChunk
+    )
+      .then(res => {
+        sendResponse({ success: true, ...res });
+      })
+      .catch(err => {
+        sendResponse({ success: false, code: err.code || 'ERROR', error: err.message });
       });
     return true;
   } else if (message && message.action === 'checkForUpdates') {
@@ -1700,6 +1858,7 @@ if (typeof module !== 'undefined' && module.exports) {
     GEMINI_FREE_MODELS,
     executeXkiroPrompt,
     translateWithXkiro,
-    testXKiroConnection
+    testXKiroConnection,
+    handleProblemSummary
   };
 }
