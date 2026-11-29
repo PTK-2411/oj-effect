@@ -4127,34 +4127,66 @@
   }
 
   function formatAiSummaryHtml(rawText) {
+    const codeBlocks = [];
     const mathTokens = [];
     const safeSource = String(rawText || '');
 
-    // Preserve $$...$$ and $...$ math expressions before HTML escaping
+    // 1. Extract fenced code blocks first so '$' or '#' inside code are never parsed as math/markdown
+    const withCodeTokens = safeSource.replace(/```([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)(?:\r?\n```|```|$)/g, (_, lang, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push({ lang: (lang || '').trim(), code: code.replace(/\r?\n$/, '') });
+      return `\n@@CF_CODE_${idx}@@\n`;
+    });
+
+    // 2. Preserve Codeforces math ($$$$$$...$$$$$$, $$$...$$$) & Markdown/LaTeX math ($$...$$, \[...\], \(...\), $...$)
     // Guard against unmatched '$' accidentally capturing Vietnamese prose
     const viCharRegex = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
-    const withTokens = safeSource
-      .replace(/\$\$([\s\S]*?)\$\$/g, (full, tex) => {
-        if (viCharRegex.test(tex)) return full;
-        const idx = mathTokens.length;
-        mathTokens.push({ tex: tex.trim(), display: true });
-        return `@@CF_MATH_${idx}@@`;
-      })
-      .replace(/\$([^$\n]+?)\$/g, (full, tex) => {
-        if (viCharRegex.test(tex)) return full;
-        const idx = mathTokens.length;
-        mathTokens.push({ tex: tex.trim(), display: false });
-        return `@@CF_MATH_${idx}@@`;
-      });
+    const pushMath = (full, tex, display) => {
+      if (!tex || !tex.trim() || viCharRegex.test(tex)) return full;
+      const idx = mathTokens.length;
+      mathTokens.push({ tex: tex.trim(), display });
+      return `@@CF_MATH_${idx}@@`;
+    };
+
+    const withTokens = withCodeTokens
+      .replace(/\$\$\$\$\$\$([\s\S]*?)\$\$\$\$\$\$/g, (full, tex) => pushMath(full, tex, true))
+      .replace(/\$\$\$([^\n]+?)\$\$\$/g, (full, tex) => pushMath(full, tex, false))
+      .replace(/\$\$([\s\S]*?)\$\$/g, (full, tex) => pushMath(full, tex, true))
+      .replace(/\\\[([\s\S]*?)\\\]/g, (full, tex) => pushMath(full, tex, true))
+      .replace(/\\\(([^\n]+?)\\\)/g, (full, tex) => pushMath(full, tex, false))
+      .replace(/\$([^$\n]+?)\$/g, (full, tex) => pushMath(full, tex, false));
 
     const lines = withTokens.split(/\r?\n/);
     let html = '';
-    let inList = false;
+    let listType = null; // 'ul' | 'ol' | null
+    let inBlockquote = false;
+
+    const closeListsAndQuotes = () => {
+      if (listType) {
+        html += `</${listType}>`;
+        listType = null;
+      }
+      if (inBlockquote) {
+        html += '</blockquote>';
+        inBlockquote = false;
+      }
+    };
 
     const formatInline = (text) => {
-      let escaped = escapeSummaryHtml(text);
+      const inlineCodes = [];
+      const withICode = String(text || '').replace(/`([^`\n]+?)`/g, (_, code) => {
+        const idx = inlineCodes.length;
+        inlineCodes.push(code);
+        return `@@CF_ICODE_${idx}@@`;
+      });
+
+      let escaped = escapeSummaryHtml(withICode);
+      escaped = escaped.replace(/\[([^\]]+?)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
       escaped = escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-      escaped = escaped.replace(/`([^`]+?)`/g, '<code>$1</code>');
+      escaped = escaped.replace(/__(.+?)__/g, '<strong>$1</strong>');
+      escaped = escaped.replace(/(^|[^\w*])\*([^*\n]+?)\*(?=[^\w*]|$)/g, '$1<em>$2</em>');
+      escaped = escaped.replace(/~~(.+?)~~/g, '<del>$1</del>');
+      escaped = escaped.replace(/@@CF_ICODE_(\d+)@@/g, (_, idxStr) => `<code>${escapeSummaryHtml(inlineCodes[Number(idxStr)] || '')}</code>`);
       escaped = escaped.replace(/@@CF_MATH_(\d+)@@/g, (_, idxStr) => {
         const tok = mathTokens[Number(idxStr)];
         if (!tok) return '';
@@ -4168,45 +4200,98 @@
       return escaped;
     };
 
-    for (const rawLine of lines) {
-      const trimmed = rawLine.trim();
+    const sectionHeaderRegex = /^(?:\*\*|__)?(?:Mô tả bài toán|Đầu vào|Đầu ra|Giới hạn|Ghi chú test case|Ghi chú|Lưu ý|Yêu cầu)(?:\s*\([^)]*\))?(?:\*\*|__)?\s*:/i;
+
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
       if (!trimmed) {
-        if (inList) {
-          html += '</ul>';
-          inList = false;
+        closeListsAndQuotes();
+        continue;
+      }
+
+      const codeMatch = trimmed.match(/^@@CF_CODE_(\d+)@@$/);
+      if (codeMatch) {
+        closeListsAndQuotes();
+        const blk = codeBlocks[Number(codeMatch[1])];
+        if (blk) {
+          const langAttr = blk.lang ? ` data-lang="${escapeSummaryHtml(blk.lang)}"` : '';
+          html += `<pre class="cf-ai-code-block"${langAttr}><code>${escapeSummaryHtml(blk.code)}</code></pre>`;
         }
         continue;
       }
-      const listMatch = trimmed.match(/^[-*•]\s+(.+)$/);
-      const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
-      const sectionHeaderRegex = /^(?:\*\*|__)?(?:Mô tả bài toán|Đầu vào|Đầu ra|Giới hạn|Ghi chú test case|Ghi chú|Lưu ý|Yêu cầu)(?:\s*\([^)]*\))?(?:\*\*|__)?\s*:/i;
-      if (listMatch && !sectionHeaderRegex.test(listMatch[1])) {
-        if (!inList) {
+
+      // Markdown table support (header + |---|---| separator + body rows)
+      if (trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
+        closeListsAndQuotes();
+        const parseRow = (rowStr) => rowStr.slice(1, -1).split('|').map(c => c.trim());
+        const headers = parseRow(trimmed);
+        i += 2;
+        html += '<table class="cf-ai-table"><thead><tr>' + headers.map(h => `<th>${formatInline(h)}</th>`).join('') + '</tr></thead><tbody>';
+        while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+          const cells = parseRow(lines[i].trim());
+          html += '<tr>' + cells.map(c => `<td>${formatInline(c)}</td>`).join('') + '</tr>';
+          i++;
+        }
+        html += '</tbody></table>';
+        i--;
+        continue;
+      }
+
+      if (/^(?:---+|===+|\*\*\*+)$/.test(trimmed)) {
+        closeListsAndQuotes();
+        html += '<hr class="cf-ai-hr">';
+        continue;
+      }
+
+      const quoteMatch = trimmed.match(/^>\s?(.*)$/);
+      if (quoteMatch) {
+        if (listType) {
+          html += `</${listType}>`;
+          listType = null;
+        }
+        if (!inBlockquote) {
+          html += '<blockquote class="cf-ai-blockquote">';
+          inBlockquote = true;
+        }
+        html += `<p style="margin: 2px 0;">${formatInline(quoteMatch[1])}</p>`;
+        continue;
+      }
+      if (inBlockquote) {
+        html += '</blockquote>';
+        inBlockquote = false;
+      }
+
+      const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+      const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+      const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
+
+      if (ulMatch && !sectionHeaderRegex.test(ulMatch[1])) {
+        if (listType !== 'ul') {
+          if (listType) html += `</${listType}>`;
           html += '<ul>';
-          inList = true;
+          listType = 'ul';
         }
-        html += `<li>${formatInline(listMatch[1])}</li>`;
-      } else if (listMatch) {
-        if (inList) {
-          html += '</ul>';
-          inList = false;
+        html += `<li>${formatInline(ulMatch[1])}</li>`;
+      } else if (ulMatch) {
+        closeListsAndQuotes();
+        html += `<p style="margin: 6px 0 4px 0;">${formatInline(ulMatch[1])}</p>`;
+      } else if (olMatch) {
+        if (listType !== 'ol') {
+          if (listType) html += `</${listType}>`;
+          html += '<ol>';
+          listType = 'ol';
         }
-        html += `<p style="margin: 6px 0 4px 0;">${formatInline(listMatch[1])}</p>`;
+        html += `<li>${formatInline(olMatch[1])}</li>`;
       } else if (headingMatch) {
-        if (inList) {
-          html += '</ul>';
-          inList = false;
-        }
-        html += `<p style="margin: 8px 0 4px 0;"><strong>${formatInline(headingMatch[1])}</strong></p>`;
+        closeListsAndQuotes();
+        const level = Math.min(4, Math.max(2, headingMatch[1].length));
+        html += `<p class="cf-ai-heading cf-ai-h${level}" style="margin: 8px 0 4px 0;"><strong>${formatInline(headingMatch[2])}</strong></p>`;
       } else {
-        if (inList) {
-          html += '</ul>';
-          inList = false;
-        }
+        closeListsAndQuotes();
         html += `<p style="margin: 4px 0;">${formatInline(trimmed)}</p>`;
       }
     }
-    if (inList) html += '</ul>';
+    closeListsAndQuotes();
     return html;
   }
 
@@ -4256,8 +4341,12 @@
     }
 
     const ps = document.querySelector('.problem-statement');
-    if (!ps) return '';
-    const clone = ps.cloneNode(true);
+    return extractCleanTextFromProblemStatementEl(ps);
+  }
+
+  function extractCleanTextFromProblemStatementEl(psEl) {
+    if (!psEl) return '';
+    const clone = psEl.cloneNode(true);
     restoreCloneOriginalText(clone);
     clone.querySelectorAll('#cf-ai-summary-bar, #cf-ai-summary-box, #cf-ai-hint-bar, #cf-ai-hint-box, .MathJax_Preview, .MJX_Assistive_MathML, mjx-assistive-mml, style').forEach(n => n.remove());
     // Replace KaTeX rendered math (from translator) with clean LaTeX source
@@ -4706,6 +4795,230 @@
     mountParent.appendChild(bar);
   }
 
+  function setupSubmissionDebugButton() {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    if (isBgOnlySite || isCSES) return;
+    const pathname = (window.location && window.location.pathname) || '';
+    if (!/\/submission\/\d+/i.test(pathname)) return;
+    if (document.getElementById('cf-ai-debug-bar')) return;
+
+    const sourceEl = document.querySelector('#program-source-text, pre.prettyprint, .roundbox[class*="SubmissionDetailsFrame"] pre');
+    if (!sourceEl) return;
+
+    const dataRow = document.querySelector('.datatable table tr.highlighted-row, .datatable table tbody tr:nth-child(2)');
+    const problemLink = dataRow
+      ? dataRow.querySelector('a[href*="/problem/"]')
+      : document.querySelector('.datatable a[href*="/problem/"]');
+    if (!problemLink || !problemLink.getAttribute('href')) return;
+
+    const getOrigNodeText = (el) => {
+      if (!el) return '';
+      const clone = el.cloneNode(true);
+      restoreCloneOriginalText(clone);
+      return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    };
+
+    // Determine verdict text (original English if translated)
+    const verdictEl = dataRow
+      ? (dataRow.querySelector('.submissionVerdictWrapper, [class*="verdict-"], td.status-verdict-cell') || dataRow.children[4])
+      : document.querySelector('.submissionVerdictWrapper, [class*="verdict-"]');
+    const verdictText = getOrigNodeText(verdictEl) || (verdictEl ? verdictEl.textContent.replace(/\s+/g, ' ').trim() : '');
+
+    const isAccepted = (verdictEl && verdictEl.classList && verdictEl.classList.contains('verdict-accepted')) ||
+      /\b(accepted|ok)\b/i.test(verdictText) ||
+      /được chấp nhận|chấp nhận/i.test(verdictText);
+    const isRunning = (verdictEl && verdictEl.classList && verdictEl.classList.contains('verdict-waiting')) ||
+      /\b(in queue|running|compiling|testing)\b/i.test(verdictText);
+    if (isAccepted || isRunning) return;
+
+    const langEl = dataRow && dataRow.children && dataRow.children[3] ? dataRow.children[3] : null;
+    const langText = getOrigNodeText(langEl);
+
+    const sourceRoundbox = sourceEl.closest('.roundbox');
+    const mountParent = sourceRoundbox && sourceRoundbox.parentElement ? sourceRoundbox.parentElement : document.getElementById('pageContent');
+    if (!mountParent) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'cf-ai-debug-bar';
+
+    const row = document.createElement('div');
+    row.className = 'cf-ai-debug-actions-row';
+
+    const btn = document.createElement('button');
+    btn.id = 'cf-ai-debug-btn';
+    btn.type = 'button';
+    btn.textContent = '🔍 Check lỗi sai (AI)';
+
+    const retryBtn = document.createElement('button');
+    retryBtn.id = 'cf-ai-debug-retry-btn';
+    retryBtn.type = 'button';
+    retryBtn.textContent = '🔄 Check lại';
+
+    const box = document.createElement('div');
+    box.id = 'cf-ai-debug-box';
+
+    let isLoading = false;
+    let hasLoadedDebug = false;
+    let isShowingDebug = false;
+    let cachedFetchedProblemText = '';
+
+    const showNotice = (msgText) => {
+      retryBtn.classList.remove('visible');
+      box.classList.add('visible');
+      box.innerHTML = `<div class="cf-ai-summary-body cf-ai-summary-error">⚠️ ${escapeSummaryHtml(msgText)}</div>`;
+      if (typeof showCfToast === 'function' && msgText.includes('API Key')) {
+        showCfToast('⚠️ Chưa nhập API Key (Gemini hoặc xKiro) trong Popup!', 3500);
+      }
+    };
+
+    const runDebug = async () => {
+      if (isLoading) return;
+
+      const missingKeyMsg = getMissingAiKeyNotice('check lỗi sai');
+      if (missingKeyMsg) {
+        showNotice(missingKeyMsg);
+        return;
+      }
+
+      const sourceCode = (sourceEl.textContent || '').trim();
+      if (!sourceCode) {
+        showNotice('Không tìm thấy mã nguồn bài nộp để phân tích.');
+        return;
+      }
+
+      isLoading = true;
+      btn.disabled = true;
+      retryBtn.disabled = true;
+      btn.textContent = '⏳ Đang lấy đề & kiểm tra...';
+      box.classList.add('visible');
+      box.innerHTML = `<div class="cf-ai-summary-body">⏳ Đang tải đề bài gốc và phân tích lỗi sai... 0.0t/s 0 tokens</div>`;
+
+      let problemText = cachedFetchedProblemText;
+      if (!problemText) {
+        try {
+          const problemUrl = new URL(problemLink.getAttribute('href'), window.location.origin).href;
+          const resp = await fetch(problemUrl, { credentials: 'include' });
+          if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status}`);
+          }
+          const htmlText = await resp.text();
+          const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+          const psEl = doc.querySelector('.problem-statement');
+          problemText = extractCleanTextFromProblemStatementEl(psEl);
+          if (problemText) {
+            cachedFetchedProblemText = problemText;
+          }
+        } catch (err) {
+          isLoading = false;
+          btn.disabled = false;
+          retryBtn.disabled = false;
+          btn.textContent = '🔍 Check lỗi sai (AI)';
+          showNotice('Không thể lấy đề bài gốc (bài có thể chưa public hoặc không truy cập được).');
+          return;
+        }
+      }
+
+      if (!problemText) {
+        isLoading = false;
+        btn.disabled = false;
+        retryBtn.disabled = false;
+        btn.textContent = '🔍 Check lỗi sai (AI)';
+        showNotice('Không tìm thấy nội dung đề bài gốc (bài có thể chưa public).');
+        return;
+      }
+
+      const debugId = `debug_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const debugStreamListener = (msg) => {
+        if (msg && msg.action === 'debugStreamProgress' && msg.debugId === debugId && isLoading) {
+          const bodyEl = box.querySelector('.cf-ai-summary-body');
+          if (bodyEl) {
+            const statusText = `⏳ AI đang phân tích lỗi sai... ${msg.tokensPerSec}t/s ${msg.tokens} tokens`;
+            if (msg.partialText) {
+              bodyEl.innerHTML = `<div class="cf-ai-summary-status" style="opacity:0.8;font-size:0.9em;margin-bottom:8px;">${escapeSummaryHtml(statusText)}</div>${formatAiSummaryHtml(msg.partialText)}`;
+            } else {
+              bodyEl.textContent = statusText;
+            }
+          }
+        }
+      };
+      chrome.runtime.onMessage.addListener(debugStreamListener);
+
+      chrome.runtime.sendMessage({
+        action: 'debugSubmission',
+        debugId,
+        problemText,
+        sourceCode,
+        verdict: verdictText,
+        language: langText,
+        engine: currentTranslationEngine || 'google',
+        geminiApiKey: currentGeminiApiKey,
+        geminiModel: currentGeminiModel,
+        geminiCustomModel: currentGeminiCustomModel,
+        xkiroApiKey: currentXkiroApiKey,
+        xkiroModel: currentXkiroModel
+      }, (response) => {
+        chrome.runtime.onMessage.removeListener(debugStreamListener);
+        isLoading = false;
+        btn.disabled = false;
+        retryBtn.disabled = false;
+
+        if (response && response.success && response.analysis) {
+          hasLoadedDebug = true;
+          isShowingDebug = true;
+          btn.textContent = '🙈 Ẩn phân tích lỗi';
+          retryBtn.classList.add('visible');
+          box.classList.add('visible');
+          box.innerHTML = `<div class="cf-ai-summary-body">${formatAiSummaryHtml(response.analysis)}</div>`;
+        } else if (response && response.code === 'NO_API_KEY') {
+          btn.textContent = '🔍 Check lỗi sai (AI)';
+          showNotice(response.error || 'Vui lòng nhập API Key (Gemini hoặc xKiro) trong Popup tiện ích!');
+        } else {
+          btn.textContent = '🔍 Check lỗi sai (AI)';
+          retryBtn.classList.remove('visible');
+          const errMsg = (response && response.error) || 'Không thể kết nối AI để kiểm tra lỗi sai.';
+          box.classList.add('visible');
+          box.innerHTML = `<div class="cf-ai-summary-body cf-ai-summary-error">❌ ${escapeSummaryHtml(errMsg)}</div>`;
+        }
+      });
+    };
+
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (hasLoadedDebug) {
+        if (isShowingDebug) {
+          isShowingDebug = false;
+          box.classList.remove('visible');
+          btn.textContent = '🔍 Xem phân tích lỗi';
+        } else {
+          isShowingDebug = true;
+          box.classList.add('visible');
+          retryBtn.classList.add('visible');
+          btn.textContent = '🙈 Ẩn phân tích lỗi';
+        }
+        return;
+      }
+      runDebug();
+    });
+
+    retryBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hasLoadedDebug = false;
+      runDebug();
+    });
+
+    row.appendChild(btn);
+    row.appendChild(retryBtn);
+    bar.appendChild(row);
+    bar.appendChild(box);
+    if (sourceRoundbox && sourceRoundbox.parentElement === mountParent) {
+      mountParent.insertBefore(bar, sourceRoundbox);
+    } else {
+      mountParent.appendChild(bar);
+    }
+  }
+
   let isInitialized = false;
 
   function checkAndInit() {
@@ -4788,6 +5101,7 @@
     setupFaceboxSubmissionHandler();
     setupAiSummaryButton();
     setupAiHintButton();
+    setupSubmissionDebugButton();
     alignTableColumns();
     styleSubmissionVerdicts();
     fixSideboxFormButtons();

@@ -906,6 +906,47 @@ async function runTests() {
   assert(resHint.hints[2].content.includes('$O(1)$'));
   console.log('✓ Test 13 passed: AI Problem Hint Generator verified');
 
+  // Test 14: AI Submission Debugger (NO_API_KEY check & verdict/code/problem analysis)
+  console.log('Test 14: AI Submission Debugger (NO_API_KEY check & verdict/code/problem analysis)');
+  const resDebugNoKey = await sendMessage({
+    action: 'debugSubmission',
+    problemText: 'Given n <= 10^5, check T-primes.',
+    sourceCode: 'for(int i=1;i<=n;i++) ...',
+    verdict: 'Time limit exceeded on test 7',
+    engine: 'gemini',
+    geminiApiKey: ''
+  });
+  assert.strictEqual(resDebugNoKey.success, false, 'debugSubmission without API key must fail');
+  assert.strictEqual(resDebugNoKey.code, 'NO_API_KEY', 'debugSubmission without API key must return NO_API_KEY code');
+
+  fetchHandler = async (url, opts) => {
+    const payload = JSON.parse(opts.body);
+    const promptSent = payload.messages[0].content;
+    assert(promptSent.includes('Time limit exceeded on test 7'), 'Debug prompt must include verdict');
+    assert(promptSent.includes('Đề bài gốc:'), 'Debug prompt must include original problem');
+    assert(promptSent.includes('Mã nguồn bài nộp:'), 'Debug prompt must include source code');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: '**Nguyên nhân lỗi:** Độ phức tạp $O(n^2)$ bị TLE ở test 7.' } }]
+      })
+    };
+  };
+  const resDebug = await sendMessage({
+    action: 'debugSubmission',
+    problemText: 'Given n <= 10^5, check T-primes.',
+    sourceCode: 'for(int i=1;i<=n;i++) for(int j=1;j<=n;j++) {}',
+    verdict: 'Time limit exceeded on test 7',
+    language: 'C++23',
+    engine: 'xkiro',
+    xkiroApiKey: 'valid-xkiro-key',
+    xkiroModel: 'qwen/qwen3.8-max:free'
+  });
+  assert.strictEqual(resDebug.success, true, 'debugSubmission with valid xKiro key must succeed');
+  assert(resDebug.analysis.includes('TLE'), 'Debug analysis must be returned');
+  console.log('✓ Test 14 passed: AI Submission Debugger verified');
+
   console.log('\nALL background.js TESTS PASSED SUCCESSFULLY!');
 }
 

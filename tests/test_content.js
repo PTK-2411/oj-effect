@@ -2191,10 +2191,10 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
 
   console.log('✓ Test 41 passed: Personal Profile Sidebar Unboxing & Media Under 100MB verified');
 
-  // Test 42: WebM playback fix, chilling-cat fallback and version 1.7.2 Alpha verification
+  // Test 42: WebM playback fix, chilling-cat fallback and version 1.7.3 verification
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
-  assert.strictEqual(manifest.version, '1.7.2', 'Manifest version must be 1.7.2');
-  assert.strictEqual(manifest.version_name, 'v1.7.2 Alpha', 'Manifest version_name must be v1.7.2 Alpha');
+  assert.strictEqual(manifest.version, '1.7.3', 'Manifest version must be 1.7.3');
+  assert.strictEqual(manifest.version_name, 'v1.7.3', 'Manifest version_name must be v1.7.3');
 
   const webRes = manifest.web_accessible_resources[0].resources;
   assert(webRes.includes('assets/chilling-cat.webm'), 'manifest resources must include chilling-cat.webm');
@@ -2204,7 +2204,7 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(fs.existsSync(path.join(__dirname, '../assets/chilling-cat.mp4')), 'chilling-cat.mp4 must exist');
 
   const popupHtml = fs.readFileSync(path.join(__dirname, '../popup/popup.html'), 'utf8');
-  assert(popupHtml.includes('v1.7.2 Alpha'), 'popup.html must display v1.7.2 Alpha');
+  assert(popupHtml.includes('v1.7.3'), 'popup.html must display v1.7.3');
 
   const popupJs = fs.readFileSync(path.join(__dirname, '../popup/popup.js'), 'utf8');
   assert(popupJs.includes("currentSettings.bgImage.includes('assets/chilling-cat')"), 'popup.js must normalize chilling-cat');
@@ -2213,7 +2213,7 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(contentCode.includes("bgImage.includes('assets/chilling-cat')"), 'content.js must normalize chilling-cat');
   assert(contentCode.includes('_cfErrorHandlerAdded'), 'content.js must include video error fallback');
 
-  console.log('✓ Test 42 passed: Chilling Cat WebM/MP4 dual compatibility and v1.7.2 Alpha verified');
+  console.log('✓ Test 42 passed: Chilling Cat WebM/MP4 dual compatibility and v1.7.3 verified');
 
   // ==========================================
   // Test 43: Google Translate Draft First -> AI Replacement
@@ -2398,6 +2398,18 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(contentCode.includes('mountParent.appendChild(bar)'), 'AI hint bar must be mounted at the end of the problem statement');
   assert(cssStyles.includes('#cf-ai-hint-btn') && cssStyles.includes('#cf-ai-hint-box'), 'content.css must style AI hint button and box');
   console.log('✓ Test 49 passed: AI Hint Button at Bottom & Original Problem Text Caching verified');
+
+  // ==========================================
+  // Test 50: AI Submission Debug Button ("Check lỗi sai")
+  // ==========================================
+  console.log('Test 50: AI Submission Debug Button ("Check lỗi sai")');
+  assert(contentCode.includes('function setupSubmissionDebugButton'), 'content.js must define setupSubmissionDebugButton');
+  assert(contentCode.includes('function extractCleanTextFromProblemStatementEl'), 'content.js must define extractCleanTextFromProblemStatementEl');
+  assert(contentCode.includes('cf-ai-debug-btn') && contentCode.includes('cf-ai-debug-box'), 'content.js must render AI debug button and box');
+  assert(contentCode.includes("action: 'debugSubmission'"), 'content.js must dispatch debugSubmission action to background');
+  assert(contentCode.includes('/\\/submission\\/\\d+/i'), 'setupSubmissionDebugButton must target submission pages');
+  assert(cssStyles.includes('#cf-ai-debug-btn') && cssStyles.includes('#cf-ai-debug-box'), 'content.css must style AI debug button and box');
+  console.log('✓ Test 50 passed: AI Submission Debug Button verified');
 
   console.log('\nALL content.js TESTS PASSED SUCCESSFULLY!');
 }

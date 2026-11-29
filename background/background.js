@@ -1408,6 +1408,53 @@ ${cleanText.slice(0, 12000)}`;
   return { hints: parsedHints && parsedHints.length > 0 ? parsedHints : cleaned, engine: chosenEngine };
 }
 
+// AI Submission Debugger (analyzes original English problem + user code + verdict -> explains bugs in Vietnamese)
+async function handleSubmissionDebug(problemText, sourceCode, verdict, language, engine, geminiApiKey, geminiModel, geminiCustomModel, xkiroApiKey, xkiroModel, onChunk) {
+  const cleanProblem = (problemText || '').trim();
+  const cleanCode = (sourceCode || '').trim();
+  const cleanVerdict = (verdict || '').trim() || 'Không đạt (Not Accepted)';
+  const cleanLang = (language || '').trim();
+
+  if (!cleanProblem) {
+    throw new Error('Không thể lấy nội dung đề bài gốc (bài có thể chưa public hoặc không truy cập được).');
+  }
+  if (!cleanCode) {
+    throw new Error('Không tìm thấy mã nguồn bài nộp để phân tích.');
+  }
+
+  const { chosenEngine, cleanGeminiKey, cleanXkiroKey } = resolveAiEngineAndKey(engine, geminiApiKey, xkiroApiKey);
+
+  const prompt = `Bạn là chuyên gia lập trình thi đấu (Competitive Programming) và debug code. Hãy đọc ĐỀ BÀI GỐC, TRẠNG THÁI CHẤM BÀI (Verdict) và MÃ NGUỒN của người dùng để chỉ ra chính xác nguyên nhân gây lỗi và cách sửa bằng TIẾNG VIỆT.
+
+QUY TẮC BẮT BUỘC:
+1. TUYỆT ĐỐI KHÔNG xuất ra quá trình suy nghĩ nháp hay lời mở đầu/kết thúc dài dòng.
+2. Phân tích bám sát trực tiếp vào đề bài gốc, giới hạn dữ liệu, trạng thái lỗi ("${cleanVerdict}") và từng đoạn code cụ thể của người dùng (trích rõ tên biến/hàm/dòng logic bị sai hoặc chậm).
+3. Chỉ rõ:
+   - **Nguyên nhân lỗi (${cleanVerdict}):** Tại sao code bị lỗi này (ví dụ TLE ở đâu/độ phức tạp hiện tại vs giới hạn, WA ở trường hợp biên nào, tràn số, sai logic, đệ quy sâu, v.v.).
+   - **Vị trí cần sửa trong code:** Nêu rõ đoạn code/biến nào sai và sửa lại như thế nào cho đúng & đủ nhanh.
+   - **Test/trường hợp dễ chết (nếu phù hợp):** Ví dụ input nhỏ khiến code hiện tại sai hoặc TLE.
+4. ${STANDARD_MATH_PROMPT_RULES}
+
+Trạng thái bài nộp (Verdict): ${cleanVerdict}${cleanLang ? `\nNgôn ngữ: ${cleanLang}` : ''}
+
+Đề bài gốc:
+${cleanProblem.slice(0, 10000)}
+
+Mã nguồn bài nộp:
+\`\`\`
+${cleanCode.slice(0, 12000)}
+\`\`\``;
+
+  let analysis = '';
+  if (chosenEngine === 'gemini') {
+    analysis = await executeGeminiPrompt(prompt, cleanGeminiKey, geminiModel, geminiCustomModel, onChunk);
+  } else {
+    analysis = await executeXkiroPrompt(prompt, cleanXkiroKey, xkiroModel || DEFAULT_XKIRO_MODEL, onChunk);
+  }
+
+  return { analysis: cleanAiOutputText(analysis), engine: chosenEngine };
+}
+
 // Listen for messages from popup or content script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message && message.action === 'cacheMedia') {
@@ -1500,12 +1547,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: false, error: err.message });
       });
     return true;
-  } else if (message && (message.action === 'summarizeProblem' || message.action === 'generateProblemHints')) {
+  } else if (message && (message.action === 'summarizeProblem' || message.action === 'generateProblemHints' || message.action === 'debugSubmission')) {
     const tabId = sender && sender.tab && sender.tab.id ? sender.tab.id : null;
     const isHint = message.action === 'generateProblemHints';
-    const progressAction = isHint ? 'hintStreamProgress' : 'summaryStreamProgress';
-    const requestId = isHint ? (message.hintId || null) : (message.summaryId || null);
-    const idField = isHint ? 'hintId' : 'summaryId';
+    const isDebug = message.action === 'debugSubmission';
+    const progressAction = isHint ? 'hintStreamProgress' : (isDebug ? 'debugStreamProgress' : 'summaryStreamProgress');
+    const idField = isHint ? 'hintId' : (isDebug ? 'debugId' : 'summaryId');
+    const requestId = message[idField] || null;
     const startTime = Date.now();
     let streamedChars = 0;
     let streamedText = '';
@@ -1529,17 +1577,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     };
 
-    const handler = isHint ? handleProblemHints : handleProblemSummary;
-    handler(
-      message.problemText,
-      message.engine,
-      message.geminiApiKey,
-      message.geminiModel,
-      message.geminiCustomModel,
-      message.xkiroApiKey,
-      message.xkiroModel,
-      onChunk
-    )
+    const promise = isDebug
+      ? handleSubmissionDebug(
+          message.problemText,
+          message.sourceCode,
+          message.verdict,
+          message.language,
+          message.engine,
+          message.geminiApiKey,
+          message.geminiModel,
+          message.geminiCustomModel,
+          message.xkiroApiKey,
+          message.xkiroModel,
+          onChunk
+        )
+      : (isHint ? handleProblemHints : handleProblemSummary)(
+          message.problemText,
+          message.engine,
+          message.geminiApiKey,
+          message.geminiModel,
+          message.geminiCustomModel,
+          message.xkiroApiKey,
+          message.xkiroModel,
+          onChunk
+        );
+
+    promise
       .then(res => {
         sendResponse({ success: true, ...res });
       })
@@ -1937,6 +2000,7 @@ if (typeof module !== 'undefined' && module.exports) {
     translateWithXkiro,
     testXKiroConnection,
     handleProblemSummary,
-    handleProblemHints
+    handleProblemHints,
+    handleSubmissionDebug
   };
 }
