@@ -2880,6 +2880,17 @@
         code: `${matchContest[1]}${matchContest[2].toUpperCase()}`
       };
     }
+    // Match /group/:groupId/contest/:contestId/problem/:problemIndex
+    const matchGroup = pathname.match(/\/group\/([^/]+)\/contest\/(\d+)\/problem\/([A-Za-z0-9]+)/i);
+    if (matchGroup) {
+      return {
+        type: 'group',
+        groupId: matchGroup[1],
+        contestId: matchGroup[2],
+        problemIndex: matchGroup[3].toUpperCase(),
+        code: `${matchGroup[2]}${matchGroup[3].toUpperCase()}`
+      };
+    }
     // Match /gym/:gymId/problem/:problemIndex
     const matchGym = pathname.match(/\/gym\/(\d+)\/problem\/([A-Za-z0-9]+)/i);
     if (matchGym) {
@@ -2907,14 +2918,32 @@
     const prob = getCurrentProblem();
     if (!prob) return;
 
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('cfLastViewedProblem', JSON.stringify(prob));
+      }
+    } catch (e) {}
+
     function updateLinks() {
       const links = document.querySelectorAll(
-        'a[href="/problemset/submit"], a[href^="/problemset/submit?"]'
+        'a[href="/problemset/submit"], a[href^="/problemset/submit?"], a[href*="/submit"]'
       );
       links.forEach(link => {
         const href = link.getAttribute('href') || '';
         if (href === '/problemset/submit' || href.startsWith('/problemset/submit?')) {
           link.setAttribute('href', `/problemset/submit?problem=${encodeURIComponent(prob.code)}`);
+        } else if (
+          (prob.type === 'contest' || prob.type === 'problemset') &&
+          new RegExp(`^\\/contest\\/${prob.contestId}\\/submit(?:\\?.*)?$`, 'i').test(href) &&
+          !href.includes('problem=')
+        ) {
+          link.setAttribute('href', `/contest/${prob.contestId}/submit?problem=${encodeURIComponent(prob.problemIndex)}`);
+        } else if (
+          prob.type === 'gym' &&
+          new RegExp(`^\\/gym\\/${prob.contestId}\\/submit(?:\\?.*)?$`, 'i').test(href) &&
+          !href.includes('problem=')
+        ) {
+          link.setAttribute('href', `/gym/${prob.contestId}/submit?problem=${encodeURIComponent(prob.problemIndex)}`);
         }
       });
     }
@@ -2947,10 +2976,23 @@
 
     const search = (window.location && window.location.search) || '';
     const params = new URLSearchParams(search);
-    const problemParam = params.get('problem') || params.get('submittedProblemCode');
+    let problemParam = params.get('problem') || params.get('submittedProblemCode');
+    if (!problemParam) {
+      try {
+        const lastRaw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('cfLastViewedProblem') : '';
+        if (lastRaw) {
+          const lastProb = JSON.parse(lastRaw);
+          const contestMatch = pathname.match(/\/(?:contest|gym)\/(\d+)\/submit/i);
+          if (contestMatch && lastProb && String(lastProb.contestId) === contestMatch[1] && lastProb.problemIndex) {
+            problemParam = lastProb.problemIndex;
+          }
+        }
+      } catch (e) {}
+    }
     if (!problemParam) return;
 
     const targetCode = problemParam.trim().toUpperCase();
+    const indexOnly = targetCode.replace(/^\d+/, '') || targetCode;
 
     function fillField() {
       // Input on /problemset/submit
@@ -2966,11 +3008,20 @@
         return true;
       }
 
-      // Dropdown on /contest/:id/submit
+      // Dropdown on /contest/:id/submit or /gym/:id/submit
       const select = document.querySelector('select[name="submittedProblemIndex"]');
       if (select) {
         for (const opt of select.options) {
-          if (opt.value.toUpperCase() === targetCode || opt.text.toUpperCase().startsWith(targetCode)) {
+          const valUp = opt.value.toUpperCase();
+          const txtUp = opt.text.trim().toUpperCase();
+          if (
+            valUp === targetCode ||
+            valUp === indexOnly ||
+            txtUp.startsWith(targetCode + ' ') ||
+            txtUp.startsWith(indexOnly + ' ') ||
+            txtUp.startsWith(indexOnly + '-') ||
+            txtUp.startsWith(indexOnly + '.')
+          ) {
             select.value = opt.value;
             select.dispatchEvent(new Event('change', { bubbles: true }));
             return true;
@@ -5019,6 +5070,316 @@
     }
   }
 
+  function setupQuickSubmitBox() {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    if (isBgOnlySite || isCSES) return;
+    if (document.getElementById('cf-quick-submit-box')) return;
+
+    const prob = getCurrentProblem();
+    if (!prob) return;
+
+    const ps = document.querySelector('.problem-statement');
+    if (!ps) return;
+
+    const titleEl = ps.querySelector(':scope > .header > .title');
+    let rawTitle = '';
+    if (titleEl) {
+      const cloneTitle = titleEl.cloneNode(true);
+      restoreCloneOriginalText(cloneTitle);
+      rawTitle = (cloneTitle.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+    const displayProblemLabel = rawTitle ? `${prob.code} — ${rawTitle}` : prob.code;
+
+    const box = document.createElement('div');
+    box.id = 'cf-quick-submit-box';
+
+    const headerRow = document.createElement('div');
+    headerRow.className = 'cf-quick-submit-header';
+
+    const headerLeft = document.createElement('div');
+    headerLeft.className = 'cf-quick-submit-header-left';
+    const promptTextSpan = document.createElement('span');
+    promptTextSpan.textContent = 'Dán bài làm của bạn ở đây hoặc nhập từ file:';
+    const fileInput = document.createElement('input');
+    fileInput.id = 'cf-quick-submit-file';
+    fileInput.type = 'file';
+    fileInput.style.fontSize = '12px';
+    headerLeft.appendChild(promptTextSpan);
+    headerLeft.appendChild(fileInput);
+
+    const headerRight = document.createElement('div');
+    headerRight.className = 'cf-quick-submit-header-right';
+    const problemInput = document.createElement('input');
+    problemInput.id = 'cf-quick-submit-problem';
+    problemInput.type = 'text';
+    problemInput.readOnly = true;
+    problemInput.value = prob.code;
+    problemInput.title = displayProblemLabel;
+
+    headerRight.appendChild(problemInput);
+    headerRow.appendChild(headerLeft);
+    headerRow.appendChild(headerRight);
+
+    const editorWrap = document.createElement('div');
+    editorWrap.className = 'cf-quick-submit-editor-wrap';
+    const gutter = document.createElement('div');
+    gutter.className = 'cf-quick-submit-gutter';
+    gutter.textContent = '1';
+
+    const sourceArea = document.createElement('textarea');
+    sourceArea.id = 'cf-quick-submit-source';
+    sourceArea.placeholder = '// Dán mã nguồn của bạn vào đây...';
+    sourceArea.spellcheck = false;
+    sourceArea.style.cssText = 'flex:1;width:100%;height:100%;margin:0;padding:10px 12px;border:none;outline:none;box-shadow:none;background:transparent;color:#e2e8f0;-webkit-text-fill-color:#e2e8f0;caret-color:#f8fafc;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12.5px;line-height:1.5;tab-size:4;white-space:pre;overflow:auto;resize:none;box-sizing:border-box;';
+    sourceArea.value = [
+      '#include <bits/stdc++.h>',
+      '',
+      'using namespace std;',
+      '',
+      'int main() {',
+      '    ios_base::sync_with_stdio(false);',
+      '    cin.tie(NULL);',
+      '    ',
+      '    return 0;',
+      '}'
+    ].join('\n');
+
+    const updateEditorView = () => {
+      const val = sourceArea.value || '';
+      const lineCount = Math.max(1, val.split('\n').length);
+      let nums = '';
+      for (let i = 1; i <= lineCount; i++) {
+        nums += (i === 1 ? '' : '\n') + i;
+      }
+      gutter.textContent = nums;
+    };
+    updateEditorView();
+
+    sourceArea.addEventListener('input', updateEditorView);
+    sourceArea.addEventListener('scroll', () => {
+      gutter.scrollTop = sourceArea.scrollTop;
+    });
+    sourceArea.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = sourceArea.selectionStart;
+        const end = sourceArea.selectionEnd;
+        sourceArea.value = sourceArea.value.substring(0, start) + '    ' + sourceArea.value.substring(end);
+        sourceArea.selectionStart = sourceArea.selectionEnd = start + 4;
+        updateEditorView();
+      }
+    });
+
+    fileInput.addEventListener('change', () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f || typeof FileReader === 'undefined') return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          sourceArea.value = reader.result;
+          updateEditorView();
+        }
+      };
+      reader.readAsText(f);
+    });
+
+    editorWrap.appendChild(gutter);
+    editorWrap.appendChild(sourceArea);
+
+    const langSelect = document.createElement('select');
+    langSelect.id = 'cf-quick-submit-lang';
+
+    const footerRow = document.createElement('div');
+    footerRow.className = 'cf-quick-submit-footer';
+
+    const statusEl = document.createElement('span');
+    statusEl.id = 'cf-quick-submit-status';
+
+    const submitBtn = document.createElement('button');
+    submitBtn.id = 'cf-quick-submit-btn';
+    submitBtn.type = 'button';
+    submitBtn.textContent = 'Nộp bài!';
+
+    footerRow.appendChild(statusEl);
+    footerRow.appendChild(submitBtn);
+
+    box.appendChild(headerRow);
+    box.appendChild(editorWrap);
+    box.appendChild(langSelect);
+    box.appendChild(footerRow);
+    ps.appendChild(box);
+
+    const submitUrl = prob.type === 'group'
+      ? `/group/${prob.groupId}/contest/${prob.contestId}/submit`
+      : prob.type === 'gym'
+        ? `/gym/${prob.contestId}/submit`
+        : prob.type === 'contest'
+          ? `/contest/${prob.contestId}/submit`
+          : '/problemset/submit';
+
+    const populateLangSelect = (optionsList, selectedVal) => {
+      langSelect.innerHTML = '';
+      optionsList.forEach(opt => {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.text;
+        if (selectedVal && opt.value === selectedVal) o.selected = true;
+        langSelect.appendChild(o);
+      });
+    };
+
+    const defaultLangs = [
+      { value: '89', text: 'GNU G++23 14.2 (64 bit, msys2)' },
+      { value: '91', text: 'GNU G++20 13.2 (64 bit, winlibs)' },
+      { value: '54', text: 'GNU G++17 7.3.0' },
+      { value: '70', text: 'PyPy 3-64 (7.3.15, Python 3.10)' },
+      { value: '31', text: 'Python 3.8.10' },
+      { value: '87', text: 'Java 21 64bit' }
+    ];
+
+    const sidebarSelect = document.querySelector('.sidebox select[name="programTypeId"]');
+    let savedLang = '';
+    try {
+      savedLang = (typeof localStorage !== 'undefined' && localStorage.getItem('cfQuickSubmitLang')) || '';
+    } catch (e) {}
+
+    let cachedHiddenFields = {};
+    const extractHiddenFieldsFromForm = (formEl) => {
+      if (!formEl) return {};
+      const fields = {};
+      formEl.querySelectorAll('input[type="hidden"]').forEach(inp => {
+        if (inp.name) fields[inp.name] = inp.value || '';
+      });
+      return fields;
+    };
+
+    const sidebarForm = document.querySelector('.sidebox form[action*="submit"]');
+    if (sidebarForm) {
+      cachedHiddenFields = extractHiddenFieldsFromForm(sidebarForm);
+    }
+
+    const fetchSubmitMeta = async () => {
+      if (typeof fetch !== 'function' || typeof DOMParser === 'undefined') return null;
+      const r = await fetch(submitUrl, { credentials: 'include' });
+      if (!r.ok) return null;
+      const html = await r.text();
+      if (!html) return null;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const formEl = doc.querySelector('form.submit-form, form[action*="submit"]');
+      if (formEl) {
+        cachedHiddenFields = extractHiddenFieldsFromForm(formEl);
+      }
+      const metaToken = doc.querySelector('meta[name="X-Csrf-Token"]');
+      if (metaToken && metaToken.getAttribute('content') && !cachedHiddenFields.csrf_token) {
+        cachedHiddenFields.csrf_token = metaToken.getAttribute('content');
+      }
+      return doc;
+    };
+
+    if (sidebarSelect && sidebarSelect.options && sidebarSelect.options.length > 0) {
+      const opts = Array.from(sidebarSelect.options).map(o => ({ value: o.value, text: o.textContent.trim() }));
+      populateLangSelect(opts, savedLang || sidebarSelect.value);
+    } else {
+      populateLangSelect(defaultLangs, savedLang || '89');
+      // Fetch real language options & hidden form tokens from the submit page in background
+      fetchSubmitMeta()
+        .then(doc => {
+          if (!doc) return;
+          const remoteSelect = doc.querySelector('select[name="programTypeId"]');
+          if (remoteSelect && remoteSelect.options && remoteSelect.options.length > 0) {
+            const opts = Array.from(remoteSelect.options).map(o => ({ value: o.value, text: o.textContent.trim() }));
+            populateLangSelect(opts, savedLang || remoteSelect.value);
+          }
+        })
+        .catch(() => {});
+    }
+
+    langSelect.addEventListener('change', () => {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('cfQuickSubmitLang', langSelect.value);
+        }
+      } catch (e) {}
+    });
+
+    submitBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const codeText = sourceArea.value;
+      if (!codeText.trim()) {
+        statusEl.style.color = '#fbbf24';
+        statusEl.textContent = '⚠️ Vui lòng nhập mã nguồn hoặc chọn tệp.';
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = '⏳ Đang nộp...';
+      statusEl.style.color = '';
+      statusEl.textContent = '';
+
+      try {
+        if (!cachedHiddenFields.csrf_token || !cachedHiddenFields.ftaa) {
+          await fetchSubmitMeta().catch(() => null);
+        }
+
+        let csrfToken = cachedHiddenFields.csrf_token || '';
+        if (!csrfToken) {
+          const metaCsrf = document.querySelector('meta[name="X-Csrf-Token"]');
+          if (metaCsrf) csrfToken = metaCsrf.getAttribute('content') || '';
+        }
+        if (!csrfToken) {
+          const inpCsrf = document.querySelector('input[name="csrf_token"]');
+          if (inpCsrf) csrfToken = inpCsrf.value || '';
+        }
+
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = csrfToken ? `${submitUrl}?csrf_token=${encodeURIComponent(csrfToken)}` : submitUrl;
+        form.style.display = 'none';
+
+        const addField = (name, val) => {
+          const inp = document.createElement('input');
+          inp.type = 'hidden';
+          inp.name = name;
+          inp.value = val;
+          form.appendChild(inp);
+        };
+
+        const mergedFields = {
+          ...cachedHiddenFields,
+          csrf_token: csrfToken,
+          action: 'submitSolutionFormSubmitted',
+          programTypeId: langSelect.value,
+          tabSize: '4',
+          source: codeText
+        };
+        if (prob.type === 'problemset') {
+          mergedFields.submittedProblemCode = prob.code;
+        } else {
+          mergedFields.submittedProblemIndex = prob.problemIndex;
+        }
+
+        Object.entries(mergedFields).forEach(([k, v]) => {
+          if (v !== undefined && v !== null) {
+            addField(k, String(v));
+          }
+        });
+
+        document.body.appendChild(form);
+        statusEl.style.color = '#4ade80';
+        statusEl.textContent = '✓ Đang gửi bài lên Codeforces...';
+        form.submit();
+        return;
+      } catch (err) {
+        statusEl.style.color = '#f87171';
+        statusEl.textContent = `❌ Lỗi nộp bài: ${err.message || 'Network error'}`;
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Nộp bài!';
+      }
+    });
+  }
+
   let isInitialized = false;
 
   function checkAndInit() {
@@ -5102,6 +5463,7 @@
     setupAiSummaryButton();
     setupAiHintButton();
     setupSubmissionDebugButton();
+    setupQuickSubmitBox();
     alignTableColumns();
     styleSubmissionVerdicts();
     fixSideboxFormButtons();
