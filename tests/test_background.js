@@ -860,6 +860,52 @@ async function runTests() {
   assert(resSummary.summary.includes('Tính tổng'), 'Summary text must be returned');
   console.log('✓ Test 12 passed: AI Problem Summarizer verified');
 
+  // Test 13: AI Problem Hint Generator (NO_API_KEY check & 2-3+ hints generation)
+  console.log('Test 13: AI Problem Hint Generator (NO_API_KEY check & hints generation)');
+  const resHintNoKey = await sendMessage({
+    action: 'generateProblemHints',
+    problemText: 'Given an integer n, find the sum.',
+    engine: 'gemini',
+    geminiApiKey: ''
+  });
+  assert.strictEqual(resHintNoKey.success, false, 'generateProblemHints without API key must fail');
+  assert.strictEqual(resHintNoKey.code, 'NO_API_KEY', 'generateProblemHints without API key must return NO_API_KEY code');
+
+  fetchHandler = async (url, opts) => {
+    const payload = JSON.parse(opts.body);
+    assert(payload.messages[0].content.includes('Đề bài gốc:'), 'Hint prompt must send original problem statement');
+    assert(payload.messages[0].content.includes('QUY TẮC VIẾT TOÁN HỌC CHUẨN'), 'Hint prompt must include standard math formatting rules');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              hints: [
+                { title: 'Hint 1', content: 'Xét tính chất nhỏ với $n \\le 10$.' },
+                { title: 'Hint 2', content: 'Dùng công thức tổng $\\sum_{i=1}^{n} i$.' },
+                { title: 'Hint 3', content: 'Tính $n(n+1)/2$ trong $O(1)$.' }
+              ]
+            })
+          }
+        }]
+      })
+    };
+  };
+  const resHint = await sendMessage({
+    action: 'generateProblemHints',
+    problemText: 'Given an integer n, find the sum.',
+    engine: 'xkiro',
+    xkiroApiKey: 'valid-xkiro-key',
+    xkiroModel: 'qwen/qwen3.8-omni-flash:free'
+  });
+  assert.strictEqual(resHint.success, true, 'generateProblemHints with valid xKiro key must succeed');
+  assert(Array.isArray(resHint.hints) && resHint.hints.length === 3, 'Hints must be parsed from JSON as an array');
+  assert.strictEqual(resHint.hints[0].title, 'Hint 1');
+  assert(resHint.hints[2].content.includes('$O(1)$'));
+  console.log('✓ Test 13 passed: AI Problem Hint Generator verified');
+
   console.log('\nALL background.js TESTS PASSED SUCCESSFULLY!');
 }
 

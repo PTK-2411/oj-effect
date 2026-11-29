@@ -4131,13 +4131,17 @@
     const safeSource = String(rawText || '');
 
     // Preserve $$...$$ and $...$ math expressions before HTML escaping
+    // Guard against unmatched '$' accidentally capturing Vietnamese prose
+    const viCharRegex = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
     const withTokens = safeSource
-      .replace(/\$\$([\s\S]*?)\$\$/g, (_, tex) => {
+      .replace(/\$\$([\s\S]*?)\$\$/g, (full, tex) => {
+        if (viCharRegex.test(tex)) return full;
         const idx = mathTokens.length;
         mathTokens.push({ tex: tex.trim(), display: true });
         return `@@CF_MATH_${idx}@@`;
       })
-      .replace(/\$([^$\n]+?)\$/g, (_, tex) => {
+      .replace(/\$([^$\n]+?)\$/g, (full, tex) => {
+        if (viCharRegex.test(tex)) return full;
         const idx = mathTokens.length;
         mathTokens.push({ tex: tex.trim(), display: false });
         return `@@CF_MATH_${idx}@@`;
@@ -4206,6 +4210,28 @@
     return html;
   }
 
+  let cachedOriginalProblemText = '';
+
+  function restoreCloneOriginalText(rootEl) {
+    if (!rootEl || typeof document === 'undefined' || !document.createTreeWalker) return;
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null, false);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node._cfOrigText !== undefined) {
+        node.nodeValue = node._cfOrigText;
+      } else if (node._cfOrigVal !== undefined) {
+        node.nodeValue = node._cfOrigVal;
+      }
+    }
+    if (rootEl.querySelectorAll) {
+      rootEl.querySelectorAll('[data-cf-orig-text]').forEach(el => {
+        if (el.dataset && el.dataset.cfOrigText) {
+          el.textContent = el.dataset.cfOrigText;
+        }
+      });
+    }
+  }
+
   function extractProblemTextForSummary() {
     if (typeof document === 'undefined') return '';
     if (isCSES) {
@@ -4218,7 +4244,8 @@
       if (constraints && constraints.textContent) parts.push(constraints.textContent.replace(/\s+/g, ' ').trim());
 
       const clone = md.cloneNode(true);
-      clone.querySelectorAll('#cf-ai-summary-bar, #cf-ai-summary-box, style, script').forEach(n => n.remove());
+      restoreCloneOriginalText(clone);
+      clone.querySelectorAll('#cf-ai-summary-bar, #cf-ai-summary-box, #cf-ai-hint-bar, #cf-ai-hint-box, style, script').forEach(n => n.remove());
       clone.querySelectorAll('.math').forEach(mathEl => {
         const ann = mathEl.querySelector('annotation[encoding="application/x-tex"]');
         const tex = ann ? ann.textContent.trim() : mathEl.textContent.trim();
@@ -4231,7 +4258,8 @@
     const ps = document.querySelector('.problem-statement');
     if (!ps) return '';
     const clone = ps.cloneNode(true);
-    clone.querySelectorAll('#cf-ai-summary-bar, #cf-ai-summary-box, .MathJax_Preview, .MJX_Assistive_MathML, mjx-assistive-mml, style').forEach(n => n.remove());
+    restoreCloneOriginalText(clone);
+    clone.querySelectorAll('#cf-ai-summary-bar, #cf-ai-summary-box, #cf-ai-hint-bar, #cf-ai-hint-box, .MathJax_Preview, .MJX_Assistive_MathML, mjx-assistive-mml, style').forEach(n => n.remove());
     // Replace KaTeX rendered math (from translator) with clean LaTeX source
     clone.querySelectorAll('.katex-display, .katex').forEach(katexEl => {
       if (katexEl.parentElement && katexEl.parentElement.closest('.katex-display')) return;
@@ -4252,10 +4280,43 @@
     return (clone.innerText || clone.textContent || '').trim();
   }
 
+  function getOriginalProblemTextForAi() {
+    if (cachedOriginalProblemText && cachedOriginalProblemText.trim()) {
+      return cachedOriginalProblemText;
+    }
+    const extracted = extractProblemTextForSummary();
+    if (extracted && extracted.trim()) {
+      cachedOriginalProblemText = extracted;
+    }
+    return extracted;
+  }
+
+  function getMissingAiKeyNotice(featureAction) {
+    const eng = currentTranslationEngine || 'google';
+    const hasGemini = Boolean((currentGeminiApiKey || '').trim());
+    const hasXkiro = Boolean((currentXkiroApiKey || '').trim());
+
+    if (eng === 'gemini' && !hasGemini) {
+      return 'Bạn đang chọn Gemini nhưng chưa nhập Gemini API Key. Vui lòng mở popup tiện ích OJ Effect để nhập API Key!';
+    }
+    if (eng === 'xkiro' && !hasXkiro) {
+      return 'Bạn đang chọn xKiro nhưng chưa nhập xKiro API Key. Vui lòng mở popup tiện ích OJ Effect để nhập API Key!';
+    }
+    if (eng === 'google' && !hasGemini && !hasXkiro) {
+      return `Bạn chưa nhập API Key (Gemini hoặc xKiro). Vui lòng mở popup tiện ích OJ Effect để nhập API Key trước khi dùng AI ${featureAction}!`;
+    }
+    return '';
+  }
+
   function setupAiSummaryButton() {
     if (typeof document === 'undefined') return;
     if (isBgOnlySite) return;
     if (document.getElementById('cf-ai-summary-bar')) return;
+
+    // Cache untouched original English problem text before any translation runs
+    if (!cachedOriginalProblemText) {
+      cachedOriginalProblemText = extractProblemTextForSummary();
+    }
 
     let mountParent = null;
     let insertBeforeNode = null;
@@ -4355,23 +4416,13 @@
       if (isLoading) return;
 
       const eng = currentTranslationEngine || 'google';
-      const hasGemini = Boolean((currentGeminiApiKey || '').trim());
-      const hasXkiro = Boolean((currentXkiroApiKey || '').trim());
-
-      if (eng === 'gemini' && !hasGemini) {
-        showMissingKeyNotice('Bạn đang chọn Gemini nhưng chưa nhập Gemini API Key. Vui lòng mở popup tiện ích OJ Effect để nhập API Key!');
-        return;
-      }
-      if (eng === 'xkiro' && !hasXkiro) {
-        showMissingKeyNotice('Bạn đang chọn xKiro nhưng chưa nhập xKiro API Key. Vui lòng mở popup tiện ích OJ Effect để nhập API Key!');
-        return;
-      }
-      if (eng === 'google' && !hasGemini && !hasXkiro) {
-        showMissingKeyNotice('Bạn chưa nhập API Key (Gemini hoặc xKiro). Vui lòng mở popup tiện ích OJ Effect để nhập API Key trước khi dùng AI tóm tắt đề!');
+      const missingKeyMsg = getMissingAiKeyNotice('tóm tắt đề');
+      if (missingKeyMsg) {
+        showMissingKeyNotice(missingKeyMsg);
         return;
       }
 
-      const problemText = extractProblemTextForSummary();
+      const problemText = getOriginalProblemTextForAi();
       if (!problemText) {
         showMissingKeyNotice('Không tìm thấy nội dung đề bài để tóm tắt.');
         return;
@@ -4482,6 +4533,179 @@
     mountParent.insertBefore(bar, insertBeforeNode);
   }
 
+  function formatAiHintsHtml(hintsData) {
+    if (Array.isArray(hintsData)) {
+      return hintsData.map((item, idx) => {
+        const title = escapeSummaryHtml(String((item && item.title) || `Hint ${idx + 1}`).trim());
+        const bodyHtml = formatAiSummaryHtml(String((item && (item.content || item.text)) || '').trim());
+        return `<details class="cf-ai-hint-details"${idx === 0 ? ' open' : ''}><summary>💡 ${title}</summary><div style="margin-top:6px;">${bodyHtml}</div></details>`;
+      }).join('');
+    }
+    const text = String(hintsData || '').trim();
+    const parts = text.split(/(?=(?:^|\n)\s*(?:\*\*|#{1,4}\s*)?Hint\s+\d+\s*:)/i).filter(p => p.trim());
+    if (parts.length <= 1) {
+      return formatAiSummaryHtml(text);
+    }
+    return parts.map((part, idx) => {
+      const m = part.trim().match(/^(?:\*\*|#{1,4}\s*)?(Hint\s+\d+)\s*:(?:\*\*)?\s*([\s\S]*)$/i);
+      if (!m) return formatAiSummaryHtml(part);
+      const title = escapeSummaryHtml(m[1].trim());
+      const bodyHtml = formatAiSummaryHtml(m[2].trim());
+      return `<details class="cf-ai-hint-details"${idx === 0 ? ' open' : ''}><summary>💡 ${title}</summary><div style="margin-top:6px;">${bodyHtml}</div></details>`;
+    }).join('');
+  }
+
+  function setupAiHintButton() {
+    if (typeof document === 'undefined') return;
+    if (isBgOnlySite) return;
+    if (document.getElementById('cf-ai-hint-bar')) return;
+
+    if (!cachedOriginalProblemText) {
+      cachedOriginalProblemText = extractProblemTextForSummary();
+    }
+
+    let mountParent = null;
+    if (isCSES) {
+      mountParent = document.querySelector('.content .md');
+    } else {
+      mountParent = document.querySelector('.problem-statement');
+    }
+    if (!mountParent) return;
+
+    const bar = document.createElement('div');
+    bar.id = 'cf-ai-hint-bar';
+
+    const row = document.createElement('div');
+    row.className = 'cf-ai-hint-actions-row';
+
+    const btn = document.createElement('button');
+    btn.id = 'cf-ai-hint-btn';
+    btn.type = 'button';
+    btn.textContent = '💡 Tạo Hint (AI)';
+
+    const retryBtn = document.createElement('button');
+    retryBtn.id = 'cf-ai-hint-retry-btn';
+    retryBtn.type = 'button';
+    retryBtn.textContent = '🔄 Tạo lại Hint';
+
+    const box = document.createElement('div');
+    box.id = 'cf-ai-hint-box';
+
+    let isLoading = false;
+    let hasLoadedHints = false;
+    let isShowingHints = false;
+
+    const showNotice = (msgText) => {
+      retryBtn.classList.remove('visible');
+      box.classList.add('visible');
+      box.innerHTML = `<div class="cf-ai-summary-body cf-ai-summary-error">⚠️ ${escapeSummaryHtml(msgText)}</div>`;
+      if (typeof showCfToast === 'function') {
+        showCfToast('⚠️ Chưa nhập API Key (Gemini hoặc xKiro) trong Popup!', 3500);
+      }
+    };
+
+    const runHints = () => {
+      if (isLoading) return;
+
+      const missingKeyMsg = getMissingAiKeyNotice('tạo gợi ý');
+      if (missingKeyMsg) {
+        showNotice(missingKeyMsg);
+        return;
+      }
+
+      const problemText = getOriginalProblemTextForAi();
+      if (!problemText) {
+        showNotice('Không tìm thấy nội dung đề bài để tạo gợi ý.');
+        return;
+      }
+
+      isLoading = true;
+      btn.disabled = true;
+      retryBtn.disabled = true;
+      btn.textContent = '⏳ Đang tạo Hint...';
+      box.classList.add('visible');
+      box.innerHTML = `<div class="cf-ai-summary-body">⏳ AI đang đọc đề gốc và tạo gợi ý... 0.0t/s 0 tokens</div>`;
+
+      const hintId = `hint_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const hintStreamListener = (msg) => {
+        if (msg && msg.action === 'hintStreamProgress' && msg.hintId === hintId && isLoading) {
+          const bodyEl = box.querySelector('.cf-ai-summary-body');
+          if (bodyEl) {
+            bodyEl.textContent = `⏳ AI đang đọc đề gốc và tạo gợi ý... ${msg.tokensPerSec}t/s ${msg.tokens} tokens`;
+          }
+        }
+      };
+      chrome.runtime.onMessage.addListener(hintStreamListener);
+
+      chrome.runtime.sendMessage({
+        action: 'generateProblemHints',
+        hintId,
+        problemText,
+        engine: currentTranslationEngine || 'google',
+        geminiApiKey: currentGeminiApiKey,
+        geminiModel: currentGeminiModel,
+        geminiCustomModel: currentGeminiCustomModel,
+        xkiroApiKey: currentXkiroApiKey,
+        xkiroModel: currentXkiroModel
+      }, (response) => {
+        chrome.runtime.onMessage.removeListener(hintStreamListener);
+        isLoading = false;
+        btn.disabled = false;
+        retryBtn.disabled = false;
+
+        if (response && response.success && response.hints) {
+          hasLoadedHints = true;
+          isShowingHints = true;
+          btn.textContent = '🙈 Ẩn Hint';
+          retryBtn.classList.add('visible');
+          box.classList.add('visible');
+          box.innerHTML = `<div class="cf-ai-summary-body">${formatAiHintsHtml(response.hints)}</div>`;
+        } else if (response && response.code === 'NO_API_KEY') {
+          btn.textContent = '💡 Tạo Hint (AI)';
+          showNotice(response.error || 'Vui lòng nhập API Key (Gemini hoặc xKiro) trong Popup tiện ích!');
+        } else {
+          btn.textContent = '💡 Tạo Hint (AI)';
+          retryBtn.classList.remove('visible');
+          const errMsg = (response && response.error) || 'Không thể kết nối AI để tạo gợi ý.';
+          box.classList.add('visible');
+          box.innerHTML = `<div class="cf-ai-summary-body cf-ai-summary-error">❌ ${escapeSummaryHtml(errMsg)}</div>`;
+        }
+      });
+    };
+
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (hasLoadedHints) {
+        if (isShowingHints) {
+          isShowingHints = false;
+          box.classList.remove('visible');
+          btn.textContent = '💡 Hiện Hint (AI)';
+        } else {
+          isShowingHints = true;
+          box.classList.add('visible');
+          retryBtn.classList.add('visible');
+          btn.textContent = '🙈 Ẩn Hint';
+        }
+        return;
+      }
+      runHints();
+    });
+
+    retryBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hasLoadedHints = false;
+      runHints();
+    });
+
+    row.appendChild(btn);
+    row.appendChild(retryBtn);
+    bar.appendChild(row);
+    bar.appendChild(box);
+    mountParent.appendChild(bar);
+  }
+
   let isInitialized = false;
 
   function checkAndInit() {
@@ -4493,6 +4717,7 @@
       if (!document.body) return;
       renderCsesLanguageFlags(currentCsesLang);
       setupAiSummaryButton();
+      setupAiHintButton();
       if (!isInitialized) {
         isInitialized = true;
         chrome.storage.local.get([
@@ -4562,6 +4787,7 @@
     setupRatingTooltipHandler();
     setupFaceboxSubmissionHandler();
     setupAiSummaryButton();
+    setupAiHintButton();
     alignTableColumns();
     styleSubmissionVerdicts();
     fixSideboxFormButtons();

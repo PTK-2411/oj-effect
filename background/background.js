@@ -1256,51 +1256,65 @@ async function testXKiroConnection(apiKey, model = DEFAULT_XKIRO_MODEL) {
   return { valid: true, model: targetModel };
 }
 
-// AI Problem Summarizer (concise yet complete competitive programming summary)
-async function handleProblemSummary(problemText, engine, geminiApiKey, geminiModel, geminiCustomModel, xkiroApiKey, xkiroModel, onChunk) {
-  const cleanText = (problemText || '').trim();
-  if (!cleanText) {
-    throw new Error('Không tìm thấy nội dung đề bài để tóm tắt.');
-  }
-
+function resolveAiEngineAndKey(engine, geminiApiKey, xkiroApiKey) {
   const cleanGeminiKey = (geminiApiKey || '').trim();
   const cleanXkiroKey = (xkiroApiKey || '').trim();
 
-  let chosenEngine = '';
   if (engine === 'gemini') {
     if (!cleanGeminiKey) {
       const err = new Error('Chưa nhập Gemini API Key. Vui lòng mở popup tiện ích để nhập API Key!');
       err.code = 'NO_API_KEY';
       throw err;
     }
-    chosenEngine = 'gemini';
-  } else if (engine === 'xkiro') {
+    return { chosenEngine: 'gemini', cleanGeminiKey, cleanXkiroKey };
+  }
+  if (engine === 'xkiro') {
     if (!cleanXkiroKey) {
       const err = new Error('Chưa nhập xKiro API Key. Vui lòng mở popup tiện ích để nhập API Key!');
       err.code = 'NO_API_KEY';
       throw err;
     }
-    chosenEngine = 'xkiro';
-  } else {
-    // When engine is 'google' or unspecified, use whichever AI key is available
-    if (cleanGeminiKey) {
-      chosenEngine = 'gemini';
-    } else if (cleanXkiroKey) {
-      chosenEngine = 'xkiro';
-    } else {
-      const err = new Error('Bạn chưa nhập API Key (Gemini hoặc xKiro). Vui lòng mở popup tiện ích để nhập API Key trước khi dùng AI tóm tắt đề!');
-      err.code = 'NO_API_KEY';
-      throw err;
-    }
+    return { chosenEngine: 'xkiro', cleanGeminiKey, cleanXkiroKey };
+  }
+  if (cleanGeminiKey) {
+    return { chosenEngine: 'gemini', cleanGeminiKey, cleanXkiroKey };
+  }
+  if (cleanXkiroKey) {
+    return { chosenEngine: 'xkiro', cleanGeminiKey, cleanXkiroKey };
+  }
+  const err = new Error('Bạn chưa nhập API Key (Gemini hoặc xKiro). Vui lòng mở popup tiện ích để nhập API Key trước khi dùng tính năng AI!');
+  err.code = 'NO_API_KEY';
+  throw err;
+}
+
+function cleanAiOutputText(rawText) {
+  let cleaned = (rawText || '').trim();
+  cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  return cleaned;
+}
+
+const STANDARD_MATH_PROMPT_RULES = `QUY TẮC VIẾT TOÁN HỌC CHUẨN (LaTeX/KaTeX):
+- Mọi biểu thức toán học, tên biến ($n$, $a_i$, $2^r$), bất đẳng thức ($1 \\le t \\le 10^4$), độ phức tạp ($O(m \\log m)$) PHẢI đặt trong cặp dấu $...$ (inline) hoặc $$...$$ (công thức đứng riêng một dòng).
+- Dùng lệnh LaTeX chuẩn: \\le, \\ge, \\ne, \\sum, \\prod, \\lfloor ... \\rfloor, \\lceil ... \\rceil, \\log_2, \\cdot, \\bmod, |x - y|, \\in, \\subseteq.
+- TUYỆT ĐỐI KHÔNG bao chữ tiếng Việt vào bên trong cặp dấu $...$ hoặc $$...$$; mọi dấu $ mở PHẢI có dấu $ đóng tương ứng trên cùng một dòng.`;
+
+// AI Problem Summarizer (uses original English statement -> outputs concise Vietnamese summary)
+async function handleProblemSummary(problemText, engine, geminiApiKey, geminiModel, geminiCustomModel, xkiroApiKey, xkiroModel, onChunk) {
+  const cleanText = (problemText || '').trim();
+  if (!cleanText) {
+    throw new Error('Không tìm thấy nội dung đề bài để tóm tắt.');
   }
 
-  const prompt = `Bạn là chuyên gia lập trình thi đấu (Competitive Programming). Hãy viết bản tóm tắt đề bài bằng tiếng Việt để người thi chỉ cần đọc bản tóm tắt này là hiểu ĐẦY ĐỦ 100% ĐỀ BÀI và code giải chính xác.
+  const { chosenEngine, cleanGeminiKey, cleanXkiroKey } = resolveAiEngineAndKey(engine, geminiApiKey, xkiroApiKey);
+
+  const prompt = `Bạn là chuyên gia lập trình thi đấu (Competitive Programming). Dưới đây là đề bài GỐC (tiếng Anh hoặc ngôn ngữ gốc). Hãy đọc kỹ đề gốc để tránh sai lệch ngữ nghĩa và viết bản tóm tắt bằng TIẾNG VIỆT để người thi chỉ cần đọc bản tóm tắt này là hiểu ĐẦY ĐỦ 100% ĐỀ BÀI và code giải chính xác.
 
 QUY TẮC BẮT BUỘC:
 1. TUYỆT ĐỐI KHÔNG xuất ra quá trình suy nghĩ, nháp, tự sửa chữa, phân tích thuật toán hay lời mở đầu/kết thúc. CHỈ xuất ra duy nhất các mục tóm tắt cuối cùng theo đúng cấu trúc dưới đây.
 2. Cắt bỏ phần kể chuyện/bối cảnh dài dòng (flavor text), nhưng KHÔNG ĐƯỢC bỏ sót bất kỳ định nghĩa, quy tắc, phép biến đổi, điều kiện biên, chỉ số (0-based/1-based) hay chi tiết logic nào của đề bài.
 3. Không gợi ý thuật toán hay lời giải.
-4. Giữ nguyên toàn bộ ký hiệu toán học trong cặp $...$, tên biến, số liệu và từ khóa in ra (như YES/NO).
+4. Giữ nguyên tên biến, số liệu và từ khóa in ra (như YES/NO).
+${STANDARD_MATH_PROMPT_RULES}
 
 Chỉ xuất ra đúng cấu trúc sau (KHÔNG dùng dấu gạch đầu dòng '-' hoặc '*' ở đầu các tiêu đề mục, và KHÔNG ghi chữ "(nếu có)" vào tiêu đề):
 **Mô tả bài toán:** Nêu đầy đủ và chính xác đối tượng, quy tắc/phép biến đổi, định nghĩa các khái niệm và mục tiêu cần tính/tìm.
@@ -1313,7 +1327,7 @@ Chỉ xuất ra đúng cấu trúc sau (KHÔNG dùng dấu gạch đầu dòng '
 **Lưu ý:** (Chỉ xuất mục này nếu đề có lưu ý đặc biệt quan trọng; bỏ qua nếu không có)
 - Các ghi chú làm rõ hoặc trường hợp đặc biệt quan trọng từ đề bài.
 
-Đề bài:
+Đề bài gốc:
 ${cleanText.slice(0, 12000)}`;
 
   let summary = '';
@@ -1323,9 +1337,7 @@ ${cleanText.slice(0, 12000)}`;
     summary = await executeXkiroPrompt(prompt, cleanXkiroKey, xkiroModel || DEFAULT_XKIRO_MODEL, onChunk);
   }
 
-  let cleanSummary = (summary || '').trim();
-  // Strip <think>...</think> blocks if any reasoning model outputs them
-  cleanSummary = cleanSummary.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  let cleanSummary = cleanAiOutputText(summary);
   // Strip any leaked draft/plan preamble before final summary marker
   const finalMarkerMatch = cleanSummary.match(/(?:^|\n)---\s*\n+(?:\*?Dưới đây là bản tóm tắt[^:\n]*:?\*?\s*\n+)?([\s\S]+)$/i);
   if (finalMarkerMatch && finalMarkerMatch[1] && /(Mô tả bài toán|Đầu vào|Yêu cầu)/i.test(finalMarkerMatch[1])) {
@@ -1333,6 +1345,67 @@ ${cleanText.slice(0, 12000)}`;
   }
 
   return { summary: cleanSummary, engine: chosenEngine };
+}
+
+// AI Problem Hint Generator (uses original English statement -> outputs JSON with 2-3+ progressive Vietnamese hints)
+async function handleProblemHints(problemText, engine, geminiApiKey, geminiModel, geminiCustomModel, xkiroApiKey, xkiroModel, onChunk) {
+  const cleanText = (problemText || '').trim();
+  if (!cleanText) {
+    throw new Error('Không tìm thấy nội dung đề bài để tạo gợi ý.');
+  }
+
+  const { chosenEngine, cleanGeminiKey, cleanXkiroKey } = resolveAiEngineAndKey(engine, geminiApiKey, xkiroApiKey);
+
+  const prompt = `Bạn là chuyên gia lập trình thi đấu (Competitive Programming). Dưới đây là đề bài GỐC (tiếng Anh hoặc ngôn ngữ gốc). Hãy đọc kỹ đề gốc để hiểu chính xác 100% bài toán và tạo 3 gợi ý (hoặc 2-4 gợi ý tùy độ khó của bài) theo cấp độ tăng dần bằng TIẾNG VIỆT.
+
+QUY TẮC BẮT BUỘC:
+1. CHỈ xuất ra duy nhất một JSON object hợp lệ (không kèm markdown fence hay chữ thừa ngoài JSON) theo đúng schema:
+{
+  "hints": [
+    { "title": "Hint 1", "content": "..." },
+    { "title": "Hint 2", "content": "..." },
+    { "title": "Hint 3", "content": "..." }
+  ]
+}
+2. Các gợi ý phải đi từ nhẹ đến sâu:
+   - Hint 1: Nhận xét ban đầu / cách nhìn bài toán đơn giản hơn hoặc tính chất nhỏ.
+   - Hint 2: Ý tưởng cốt lõi / công thức / cấu trúc dữ liệu hoặc mô hình hóa quan trọng.
+   - Hint 3 (và Hint 4 nếu bài khó): Hướng giải hoàn chỉnh và độ phức tạp thời gian/không gian mục tiêu (không viết code hoàn chỉnh).
+3. ${STANDARD_MATH_PROMPT_RULES}
+4. Lưu ý trong chuỗi JSON phải escape dấu gạch chéo ngược thành hai dấu (ví dụ: "\\\\le", "\\\\sum", "\\\\log_2", "\\\\lfloor").
+
+Đề bài gốc:
+${cleanText.slice(0, 12000)}`;
+
+  let rawHints = '';
+  if (chosenEngine === 'gemini') {
+    rawHints = await executeGeminiPrompt(prompt, cleanGeminiKey, geminiModel, geminiCustomModel, onChunk);
+  } else {
+    rawHints = await executeXkiroPrompt(prompt, cleanXkiroKey, xkiroModel || DEFAULT_XKIRO_MODEL, onChunk);
+  }
+
+  const cleaned = cleanAiOutputText(rawHints)
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  let parsedHints = null;
+  try {
+    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+    const obj = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
+    if (obj && Array.isArray(obj.hints) && obj.hints.length > 0) {
+      parsedHints = obj.hints
+        .filter(h => h && (h.content || h.text))
+        .map((h, idx) => ({
+          title: String(h.title || `Hint ${idx + 1}`).trim(),
+          content: String(h.content || h.text || '').trim()
+        }));
+    }
+  } catch (e) {
+    // Fallback to raw text if model did not return valid JSON
+  }
+
+  return { hints: parsedHints && parsedHints.length > 0 ? parsedHints : cleaned, engine: chosenEngine };
 }
 
 // Listen for messages from popup or content script
@@ -1427,9 +1500,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: false, error: err.message });
       });
     return true;
-  } else if (message && message.action === 'summarizeProblem') {
+  } else if (message && (message.action === 'summarizeProblem' || message.action === 'generateProblemHints')) {
     const tabId = sender && sender.tab && sender.tab.id ? sender.tab.id : null;
-    const summaryId = message.summaryId || null;
+    const isHint = message.action === 'generateProblemHints';
+    const progressAction = isHint ? 'hintStreamProgress' : 'summaryStreamProgress';
+    const requestId = isHint ? (message.hintId || null) : (message.summaryId || null);
+    const idField = isHint ? 'hintId' : 'summaryId';
     const startTime = Date.now();
     let streamedChars = 0;
     let streamedText = '';
@@ -1439,13 +1515,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       streamedChars += chunkText.length;
       streamedText += chunkText;
       const now = Date.now();
-      if (tabId && summaryId && typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.sendMessage) {
+      if (tabId && requestId && typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.sendMessage) {
         const tokens = Math.max(1, Math.round(streamedChars / 3.8));
         const elapsedSec = Math.max(0.05, (now - startTime) / 1000);
         const tokensPerSec = (tokens / elapsedSec).toFixed(1);
         chrome.tabs.sendMessage(tabId, {
-          action: 'summaryStreamProgress',
-          summaryId,
+          action: progressAction,
+          [idField]: requestId,
           tokens,
           tokensPerSec,
           partialText: streamedText
@@ -1453,7 +1529,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     };
 
-    handleProblemSummary(
+    const handler = isHint ? handleProblemHints : handleProblemSummary;
+    handler(
       message.problemText,
       message.engine,
       message.geminiApiKey,
@@ -1859,6 +1936,7 @@ if (typeof module !== 'undefined' && module.exports) {
     executeXkiroPrompt,
     translateWithXkiro,
     testXKiroConnection,
-    handleProblemSummary
+    handleProblemSummary,
+    handleProblemHints
   };
 }

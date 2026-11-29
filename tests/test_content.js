@@ -2191,10 +2191,10 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
 
   console.log('✓ Test 41 passed: Personal Profile Sidebar Unboxing & Media Under 100MB verified');
 
-  // Test 42: WebM playback fix, chilling-cat fallback and version 1.7.0 Alpha verification
+  // Test 42: WebM playback fix, chilling-cat fallback and version 1.7.1 Alpha verification
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
-  assert.strictEqual(manifest.version, '1.7.0', 'Manifest version must be 1.7.0');
-  assert.strictEqual(manifest.version_name, 'v1.7.0 Alpha', 'Manifest version_name must be v1.7.0 Alpha');
+  assert.strictEqual(manifest.version, '1.7.1', 'Manifest version must be 1.7.1');
+  assert.strictEqual(manifest.version_name, 'v1.7.1 Alpha', 'Manifest version_name must be v1.7.1 Alpha');
 
   const webRes = manifest.web_accessible_resources[0].resources;
   assert(webRes.includes('assets/chilling-cat.webm'), 'manifest resources must include chilling-cat.webm');
@@ -2204,7 +2204,7 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(fs.existsSync(path.join(__dirname, '../assets/chilling-cat.mp4')), 'chilling-cat.mp4 must exist');
 
   const popupHtml = fs.readFileSync(path.join(__dirname, '../popup/popup.html'), 'utf8');
-  assert(popupHtml.includes('v1.7.0 Alpha'), 'popup.html must display v1.7.0 Alpha');
+  assert(popupHtml.includes('v1.7.1 Alpha'), 'popup.html must display v1.7.1 Alpha');
 
   const popupJs = fs.readFileSync(path.join(__dirname, '../popup/popup.js'), 'utf8');
   assert(popupJs.includes("currentSettings.bgImage.includes('assets/chilling-cat')"), 'popup.js must normalize chilling-cat');
@@ -2213,7 +2213,7 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(contentCode.includes("bgImage.includes('assets/chilling-cat')"), 'content.js must normalize chilling-cat');
   assert(contentCode.includes('_cfErrorHandlerAdded'), 'content.js must include video error fallback');
 
-  console.log('✓ Test 42 passed: Chilling Cat WebM/MP4 dual compatibility and v1.7.0 Alpha verified');
+  console.log('✓ Test 42 passed: Chilling Cat WebM/MP4 dual compatibility and v1.7.1 Alpha verified');
 
   // ==========================================
   // Test 43: Google Translate Draft First -> AI Replacement
@@ -2385,6 +2385,19 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(contentCode.includes('setOriginalProblemHidden') && cssStyles.includes('.cf-summary-hidden'), 'AI summary must replace original problem statement cleanly and support toggling back');
   assert(cssStyles.includes('#cf-ai-summary-btn') && cssStyles.includes('#cf-ai-summary-box'), 'content.css must style AI summary button and box');
   console.log('✓ Test 48 passed: AI Problem Summarizer Button & Missing API Key Prompt verified');
+
+  // ==========================================
+  // Test 49: AI Hint Button at Bottom & Original Problem Text Caching
+  // ==========================================
+  console.log('Test 49: AI Hint Button at Bottom & Original Problem Text Caching');
+  assert(contentCode.includes('function setupAiHintButton'), 'content.js must define setupAiHintButton');
+  assert(contentCode.includes('function getOriginalProblemTextForAi'), 'content.js must define getOriginalProblemTextForAi');
+  assert(contentCode.includes('function formatAiHintsHtml'), 'content.js must define formatAiHintsHtml');
+  assert(contentCode.includes('cf-ai-hint-btn') && contentCode.includes('cf-ai-hint-box'), 'content.js must render AI hint button and box');
+  assert(contentCode.includes("action: 'generateProblemHints'"), 'content.js must dispatch generateProblemHints action to background');
+  assert(contentCode.includes('mountParent.appendChild(bar)'), 'AI hint bar must be mounted at the end of the problem statement');
+  assert(cssStyles.includes('#cf-ai-hint-btn') && cssStyles.includes('#cf-ai-hint-box'), 'content.css must style AI hint button and box');
+  console.log('✓ Test 49 passed: AI Hint Button at Bottom & Original Problem Text Caching verified');
 
   console.log('\nALL content.js TESTS PASSED SUCCESSFULLY!');
 }
