@@ -2191,10 +2191,10 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
 
   console.log('✓ Test 41 passed: Personal Profile Sidebar Unboxing & Media Under 100MB verified');
 
-  // Test 42: WebM playback fix, chilling-cat fallback and version 1.7.5 Alpha verification
+  // Test 42: WebM playback fix, chilling-cat fallback and version 1.7.7 Alpha verification
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
-  assert.strictEqual(manifest.version, '1.7.5', 'Manifest version must be 1.7.5');
-  assert.strictEqual(manifest.version_name, 'v1.7.5 Alpha', 'Manifest version_name must be v1.7.5 Alpha');
+  assert.strictEqual(manifest.version, '1.7.7', 'Manifest version must be 1.7.7');
+  assert.strictEqual(manifest.version_name, 'v1.7.7 Alpha', 'Manifest version_name must be v1.7.7 Alpha');
 
   const webRes = manifest.web_accessible_resources[0].resources;
   assert(webRes.includes('assets/chilling-cat.webm'), 'manifest resources must include chilling-cat.webm');
@@ -2204,7 +2204,7 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(fs.existsSync(path.join(__dirname, '../assets/chilling-cat.mp4')), 'chilling-cat.mp4 must exist');
 
   const popupHtml = fs.readFileSync(path.join(__dirname, '../popup/popup.html'), 'utf8');
-  assert(popupHtml.includes('v1.7.5 Alpha'), 'popup.html must display v1.7.5 Alpha');
+  assert(popupHtml.includes('v1.7.7 Alpha'), 'popup.html must display v1.7.7 Alpha');
 
   const popupJs = fs.readFileSync(path.join(__dirname, '../popup/popup.js'), 'utf8');
   assert(popupJs.includes("currentSettings.bgImage.includes('assets/chilling-cat')"), 'popup.js must normalize chilling-cat');
@@ -2213,7 +2213,7 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
   assert(contentCode.includes("bgImage.includes('assets/chilling-cat')"), 'content.js must normalize chilling-cat');
   assert(contentCode.includes('_cfErrorHandlerAdded'), 'content.js must include video error fallback');
 
-  console.log('✓ Test 42 passed: Chilling Cat WebM/MP4 dual compatibility and v1.7.5 Alpha verified');
+  console.log('✓ Test 42 passed: Chilling Cat WebM/MP4 dual compatibility and v1.7.7 Alpha verified');
 
   // ==========================================
   // Test 43: Google Translate Draft First -> AI Replacement
@@ -2429,6 +2429,17 @@ Hacks are disabled for problems A-D. In all problems, system tests are equal to 
     'manifest.json must declare browser_specific_settings.gecko.id for Firefox'
   );
   console.log('✓ Test 51 passed: Firefox MV3 Compatibility verified');
+
+  // ==========================================
+  // Test 52: Quick Submit Box at Bottom of Problem & Auto-fill Problem Name
+  // ==========================================
+  console.log('Test 52: Quick Submit Box at Bottom of Problem & Auto-fill Problem Name');
+  assert(contentCode.includes('function setupQuickSubmitBox'), 'content.js must define setupQuickSubmitBox');
+  assert(contentCode.includes('cf-quick-submit-box') && contentCode.includes('cf-quick-submit-problem'), 'content.js must render quick submit box and auto-filled problem field');
+  assert(contentCode.includes('cf-quick-submit-source') && contentCode.includes('cf-quick-submit-btn'), 'content.js must render source editor and submit button');
+  assert(contentCode.includes('submitSolutionFormSubmitted'), 'content.js must submit Codeforces solution form');
+  assert(cssStyles.includes('#cf-quick-submit-box') && cssStyles.includes('#cf-quick-submit-source'), 'content.css must style quick submit box');
+  console.log('✓ Test 52 passed: Quick Submit Box verified');
 
   console.log('\nALL content.js TESTS PASSED SUCCESSFULLY!');
 }
