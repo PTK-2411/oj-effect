@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "OJ Effect",
-  "version": "1.7.4",
-  "version_name": "v1.7.4 Alpha",
+  "version": "1.7.5",
+  "version_name": "v1.7.5 Alpha",
   "homepage_url": "https://github.com/PTK-2411/oj-effect",
   "description": "OJ Effect - Tùy chỉnh hình nền, giao diện hiệu ứng blur glassmorphism, streak tracker và dịch thuật các nền tảng Online Judge.",
   "permissions": [
@@ -36,7 +36,17 @@
     "<all_urls>"
   ],
   "background": {
-    "service_worker": "background/background.js"
+    "service_worker": "background/background.js",
+    "scripts": ["background/background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "oj-effect@ptk2411.github.io",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
   },
   "action": {
     "default_popup": "popup/popup.html",

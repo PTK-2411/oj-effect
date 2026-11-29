@@ -7,7 +7,7 @@
 <br />
 
 <p align="center">
-  <img src="https://img.shields.io/badge/OJ_EFFECT-V1.7.4_ALPHA-7B2CBF?style=for-the-badge&logo=codeforces&logoColor=white" alt="OJ Effect" />
+  <img src="https://img.shields.io/badge/OJ_EFFECT-V1.7.5_ALPHA-7B2CBF?style=for-the-badge&logo=codeforces&logoColor=white" alt="OJ Effect" />
   <img src="https://img.shields.io/badge/NODE.JS-%3E%3D20.12-238636?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js" />
   <img src="https://img.shields.io/badge/MANIFEST-V3-1f6feb?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Manifest V3" />
   <img src="https://img.shields.io/badge/LICENSE-MIT-007ACC?style=for-the-badge" alt="License" />
@@ -84,8 +84,9 @@ https://github.com/user-attachments/assets/ae90bd75-06f7-49f7-b89e-071c69ee9092
 
 ---
 
-## 🚀 Hướng dẫn cài đặt trên trình duyệt (Chrome, Edge, Brave, Cốc Cốc)
+## 🚀 Hướng dẫn cài đặt trên trình duyệt
 
+### Chrome, Edge, Brave, Cốc Cốc (Chromium)
 1. Mở trình duyệt và truy cập trang quản lý tiện ích:
    - **Chrome / Cốc Cốc**: Nhập `chrome://extensions/` vào thanh địa chỉ.
    - **Edge**: Nhập `edge://extensions/`.
@@ -94,6 +95,14 @@ https://github.com/user-attachments/assets/ae90bd75-06f7-49f7-b89e-071c69ee9092
 3. Nhấp vào nút **"Tải tiện ích đã giải nén" (Load unpacked)** ở góc trên bên trái.
 4. Chọn thư mục chứa mã nguồn tiện ích đã tải về (thư mục `oj-effect`).
 5. Tiện ích **OJ Effect** sẽ xuất hiện trên thanh công cụ của trình duyệt. Bạn có thể ghim (Pin) icon lên thanh công cụ để mở nhanh bất cứ lúc nào!
+
+### Mozilla Firefox (v128+)
+1. **Cài trực tiếp từ Firefox Add-ons Store (Khuyên dùng):**
+   - Truy cập [OJ Effect trên Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/oj-effect/) và bấm **Add to Firefox**.
+2. **Hoặc cài thủ công từ mã nguồn (Dev / Test):**
+   - Mở Firefox và nhập `about:debugging#/runtime/this-firefox` vào thanh địa chỉ.
+   - Nhấp **Load Temporary Add-on...** $\rightarrow$ chọn tệp `manifest.json` trong thư mục `oj-effect`.
+   - *(Nếu dùng Firefox bản Snap trên Ubuntu, có thể chạy: `mkdir -p ~/snap/firefox/common/ff-test-profile && npx web-ext run --source-dir=/đường/dẫn/tới/oj-effect --firefox-profile="$HOME/snap/firefox/common/ff-test-profile" --keep-profile-changes`)*
 
 ---
 
